@@ -2436,7 +2436,7 @@ V.monthly=()=>{let h=_monthly();const c=C[U.mtN];if(!c)return h;const B=hrBill()
     ${W.length?`<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${W.slice(0,12).map(([d,k,t])=>`<div>${pill(k==='bad'?'Check':'Overtime',k)} <b>${DOW[dow(d)]} ${fds(d)}</b> · ${esc(t)}</div>`).join('')}${W.length>12?`<div class="sm-t">and ${W.length-12} more</div>`:''}</div>`:'<div class="sm-t" style="margin-top:4px">Every day is within the overtime and double-time limits for this state.</div>'}</section>`;
   const bill=`<section class="card pad"><h3 style="font-size:15px">Hour types · billable to the client</h3><div class="row" style="gap:14px;flex-wrap:wrap;margin-top:8px">${HR_T.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="hrbill" data-k="${k}" ${B[k]?'checked':''} ${ed?'':'disabled'}> ${l}</label>`).join('')}</div>
     <div class="sm-t" style="margin-top:6px">Non-billable hours (such as orientation and training) are paid to the candidate but not invoiced, and are left out of commission.</div></section>`;
-  const i=h.indexOf('</section>');return i<0?h:h.slice(0,i+10)+warn+bill+h.slice(i+10)};
+  const i=h.indexOf('</section>');return i<0?h:h.slice(0,i+10)+warn+h.slice(i+10)};
 V.timesheets=V.monthly;
 document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.f==='hrbill'){hrBill()[el.dataset.k]=el.checked?1:0;save();render()}});
 
