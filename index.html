@@ -246,7 +246,9 @@ function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
 const U={plMode:'table',plEdit:null,plErr:null,delConfirm:false,wk:LAST_WK,tsF:'all',tsQ:'',tsSel:null,plF:'all',plQ:'',plT:'all',plSel:null,arF:'unpaid',arC:'all',arSel:null,invC:null,invN:null,invQ:'',invW:null,invDr:false,fteDr:false,fteSel:null,fteQ:'',payTab:'run',pyMode:'week',pyWk:LAST_WK,pyFrom:'2026-01-01',pyTo:'2026-06-30',pyBasis:'pd',pyT:'all',pyQ:'',pyDr:false,pySel:null,payDate:'2026-07-10',mon:'2026-10',recSel:null,rep:'state',confirmReset:false,usEd:null,usErr:null,usDraft:null,usF:'active',usQ:''};
 
 /* ---------- calculations (same rules as the workbook) ---------- */
-function client(n){const b=D.clients.concat(S.xc||[]).find(c=>c.name===n)||{name:n,msp:0,otx:1,dtx:1,terms:30,scomm:0};return Object.assign({},b,S.clients[n]||{})}
+function client(n){const b=D.clients.concat(S.xc||[]).find(c=>c.name===n)||{name:n,msp:0,otx:1,dtx:1,terms:30,scomm:0},o=Object.assign({},b,S.clients[n]||{}),pf=window.mspFeeOf&&mspFeeOf((S.clMsp||{})[n]);if(pf!=null)o.msp=pf/100;return o}
+/* client details and contacts, kept apart from billing terms */
+const clInfo=n=>((S.clInfo||{})[n])||{};
 function calc(c,t){
   const cl=client(c.client), L=(S.load[c.pt]??20)/100, k=1-cl.msp;
   const [st,ot,hol,on,cb,dt,pto]=t.h;
@@ -320,7 +322,9 @@ function ensureUsers(){if(!S.users)S.users=BASE_ROLES.map(r=>({id:r.id,label:r.l
 function uLabel(u){if(u.label)return u.label;const k=KLBL[u.kind].replace(/ \(.*\)/,'');return u.name+' · '+k}
 function roles(){ensureUsers();return S.users.filter(u=>u.active!==false).map(u=>({id:u.id,label:uLabel(u),kind:u.kind,p:SCOPED.includes(u.kind)?u.p:undefined}))}
 const role=()=>{const a=roles();return a.find(r=>r.id===S.role)||a[0]};
-const PM=()=>{const r=role();return (window.pmX&&pmX(r))||PERMS[r.kind]};
+/* Commission is hidden for now: set HIDE_COMM=false to bring every commission page back */
+const HIDE_COMM=true,COMM_PAGES=['commission','mycomm','recplans','leadcomm','dmcomm','mgrcomm','salescomm','salesplans','smcomm'];
+const PM=()=>{const r=role(),p=(window.pmX&&pmX(r))||PERMS[r.kind];if(!HIDE_COMM)return p;const nav=p.nav.filter(n=>!COMM_PAGES.includes(n));return Object.assign({},p,{nav:nav.length?nav:['nocomm']})};
 function inScope(c){const r=role();switch(r.kind){case 'dm':return c.dm===r.p;case 'sd':return c.sd===r.p;case 'lead':return [c.sl,c.dl,c.rec].includes(r.p);case 'rec':return c.rec===r.p||c.dl===r.p;default:return true}}
 const fteScope=f=>{const r=role();return ['lead','rec'].includes(r.kind)?String(f.rec).includes(r.p):true};
 
@@ -343,6 +347,7 @@ const tile=(lab,val,sub,cls='')=>`<div class="card tile ${cls}"><span class="lab
 
 /* ---------- views ---------- */
 const V={};
+V.nocomm=()=>`<div class="empty" style="margin-top:40px">Nothing to show for this role yet.</div>`;NAVLBL.nocomm='Home';
 let L=[];
 
 V.home=()=>{
@@ -852,49 +857,78 @@ V.commission=()=>{
 
 const ALLCL=()=>D.clients.concat(S.xc||[]);
 V.clients=()=>{
-  const pm=PM(),ed=pm.editClients,q=(U.clQ||'').toLowerCase();
+  const pm=PM(),ed=pm.editClients,q=(U.clQ||'').toLowerCase(),showSC=!(typeof HIDE_COMM!=='undefined'&&HIDE_COMM);
   const cnt={};S.cands.forEach(c=>{const k=c.client;cnt[k]=cnt[k]||{a:0,t:0};cnt[k].t++;if(isActive(c))cnt[k].a++});
   const cl=ALLCL().map(c=>client(c.name)).filter(c=>!q||c.name.toLowerCase().includes(q)).sort((a,b)=>((cnt[b.name]||{t:0}).t>0)-((cnt[a.name]||{t:0}).t>0)||a.name.localeCompare(b.name));
-  let out=head('Clients','',`<label class="fld" style="min-width:220px"><span>Find a client</span><input class="in" id="clq" data-f="clq" placeholder="Client name" value="${esc(U.clQ||'')}"></label>${ed?'<button class="btn pri" data-act="cl-new">+ Add client</button>':''}`)+
-  `<div class="card tbl"><table class="clist"><thead><tr><th>Client</th>${window.mspName?'<th>MSP program</th>':''}<th class="n">MSP fee</th><th class="n">Pays in</th><th class="n">OT bill ×</th><th class="n">DT bill ×</th><th class="n">Sales comm.</th><th class="n">Candidates</th><th></th></tr></thead><tbody>
-  ${cl.map(c=>{const k=cnt[c.name];return `<tr class="${ed?'click':''}" ${ed?`data-act="cl-edit" data-n="${esc(c.name)}"`:''}><td class="nm">${esc(c.name)}${(S.xc||[]).some(x=>x.name===c.name)?' '+pill('New','info'):''}</td>${window.mspName?`<td>${mspName((S.clMsp||{})[c.name])}</td>`:''}<td class="n">${pc2(c.msp)}</td><td class="n">${c.terms} days</td><td class="n">${c.otx}</td><td class="n">${c.dtx}</td><td class="n">${c.scomm||0}%</td><td class="n">${k?`${k.t}<div class="sm-t">${k.a} working</div>`:'<span class="mut">none</span>'}</td><td>${ed?`<button class="btn sm" data-act="cl-edit" data-n="${esc(c.name)}">Edit</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No clients match.</td></tr>'}
+  const prim=n=>{const cs=clInfo(n).contacts||[];const x=cs[0];return x?esc(x.n)+`<div class="sm-t">${esc(x.e||x.p||'')}</div>`:'<span class="mut">none</span>'};
+  const linked=n=>!!(window.mspFeeOf&&mspFeeOf((S.clMsp||{})[n])!=null);
+  const cols=8+(showSC?1:0);
+  let out=head('Clients','Client details, contacts and billing terms. A client linked to an MSP program takes that program\'s fee automatically.',`<label class="fld" style="min-width:220px"><span>Find a client</span><input class="in" id="clq" data-f="clq" placeholder="Client name" value="${esc(U.clQ||'')}"></label>${ed?'<button class="btn pri" data-act="cl-new">+ Add client</button>':''}`)+
+  `<div class="card tbl"><table class="clist"><thead><tr><th>Client</th><th>Main contact</th><th>MSP program</th><th class="n">MSP fee</th><th class="n">Pays in</th><th class="n">OT bill ×</th><th class="n">DT bill ×</th>${showSC?'<th class="n">Sales comm.</th>':''}<th class="n">Candidates</th><th></th></tr></thead><tbody>
+  ${cl.map(c=>{const k=cnt[c.name];return `<tr class="${ed?'click':''}" ${ed?`data-act="cl-edit" data-n="${esc(c.name)}"`:''}><td class="nm">${esc(c.name)}${(S.xc||[]).some(x=>x.name===c.name)?' '+pill('New','info'):''}</td><td>${prim(c.name)}</td><td>${window.mspName?mspName((S.clMsp||{})[c.name]):'—'}</td><td class="n">${pc2(c.msp)}${linked(c.name)?'<div class="sm-t">from program</div>':''}</td><td class="n">${c.terms} days</td><td class="n">${c.otx}</td><td class="n">${c.dtx}</td>${showSC?`<td class="n">${c.scomm||0}%</td>`:''}<td class="n">${k?`${k.t}<div class="sm-t">${k.a} working</div>`:'<span class="mut">none</span>'}</td><td>${ed?`<button class="btn sm" data-act="cl-edit" data-n="${esc(c.name)}">Edit</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="${cols+1}" class="empty">No clients match.</td></tr>`}
   </tbody></table></div><div class="sm-t">${ALLCL().length} clients · ${Object.keys(cnt).length} with candidates placed. Changes recalculate every screen right away.</div>`;
   if(U.clEd&&ed){
-    const isNew=U.clEd==='new',c=U.clDraft||(isNew?{name:'',msp:0,terms:30,otx:1.5,dtx:2,scomm:0}:client(U.clEd)),e=U.clErr||{};
+    const isNew=U.clEd==='new',base=isNew?{name:'',msp:0,terms:30,otx:1.5,dtx:2,scomm:0}:client(U.clEd),inf=isNew?{}:clInfo(U.clEd);
+    const c=U.clDraft||Object.assign({},base,{addr:inf.addr||'',web:inf.web||'',phone:inf.phone||'',contacts:(inf.contacts||[]).map(x=>Object.assign({},x))}),e=U.clErr||{};
     const er=k=>e[k]?`<span class="err">${e[k]}</span>`:'';
     const f=(k,lab,v,x='')=>`<label class="fld"><span>${lab}</span><input class="in" id="clf-${k}" value="${esc(v??'')}" ${x}>${er(k)}</label>`;
     const k=cnt[c.name],canDel=!isNew&&(S.xc||[]).some(x=>x.name===c.name)&&!k;
+    const curP=U.clMspD!=null?U.clMspD:(isNew?'':((S.clMsp||{})[c.name]||'')),prog=curP&&window.mspList?mspList().find(m=>m.id===curP):null,pFee=prog&&window.mspFeeOf?mspFeeOf(curP):null;
+    const mspV=pFee!=null?pFee:(c.msp===''?'':+((+c.msp||0)*100).toFixed(4));
+    const opt=(o,v)=>o.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+    const cons=c.contacts||[];
+    const conRow=(x,i)=>`<div class="ccon card pad" style="display:flex;flex-direction:column;gap:8px">
+      <div class="formgrid">
+       <label class="fld"><span>Name${RQ_}</span><input class="in" data-c="n" value="${esc(x.n||'')}">${er('c'+i)}</label>
+       <label class="fld"><span>Email</span><input class="in" type="email" data-c="e" value="${esc(x.e||'')}">${er('ce'+i)}</label>
+       <label class="fld"><span>Phone</span><input class="in" type="tel" data-c="p" value="${esc(x.p||'')}"></label></div>
+      <div><button class="btn sm" type="button" data-act="clc-del" data-v="${i}">Remove contact</button></div></div>`;
     out+=`<div class="dr-bg" data-act="cl-close"></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-t">
     <div class="dr-h"><div><div class="sm-t">Clients</div><h2 id="dr-t">${isNew?'Add client':'Edit · '+esc(c.name)}</h2></div><button class="btn sm" data-act="cl-close" aria-label="Close">✕ Close</button></div>
     <form id="clf" class="dr-b" novalidate>
      <div class="sm-t">Fields marked <b class="req">*</b> are required.</div>
-     <section class="card csec"><h3>Client</h3><div class="formgrid">${f('name','Client name'+RQ_,c.name,isNew?'autocomplete="off"':'readonly')}</div>${isNew?'':'<div class="sm-t" style="margin-top:6px">The name can\'t change because candidates and invoices are filed under it.</div>'}</section>
-     ${window.mspOpts?(()=>{const cur=U.clMspD!=null?U.clMspD:((S.clMsp||{})[c.name]||'');return `<section class="card csec"><h3>MSP program</h3><div class="formgrid"><label class="fld"><span>MSP program</span><select class="in" id="clf-mspp"><option value="">None · direct client</option>${mspOpts().map(([id,l])=>`<option value="${esc(id)}" ${id===cur?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div><div class="sm-t" style="margin-top:6px">The MSP / VMS program this client's jobs come through. Picking one fills in its MSP fee if the program has one. Add programs on the MSP programs page.</div></section>`})():''}
+     <section class="card csec"><h3>Client details</h3><div class="formgrid">${f('name','Client name'+RQ_,c.name,isNew?'autocomplete="off"':'readonly')}${f('phone','Main phone',c.phone,'type="tel"')}${f('web','Website',c.web,'placeholder="e.g. example.com"')}</div>
+      <div class="formgrid" style="margin-top:12px">${f('addr','Billing address',c.addr,'placeholder="Street, city, state, ZIP"')}</div>${isNew?'':'<div class="sm-t" style="margin-top:6px">The name can\'t change because candidates and invoices are filed under it.</div>'}</section>
+     <section class="card csec"><h3>Contacts</h3><div style="display:flex;flex-direction:column;gap:10px">${cons.map(conRow).join('')||'<div class="sm-t">No contacts yet. Add who receives invoices and who approves timesheets.</div>'}</div>
+      <div style="margin-top:10px"><button class="btn sm" type="button" data-act="clc-add">+ Add contact</button></div></section>
+     <section class="card csec"><h3>MSP program</h3><div class="formgrid"><label class="fld"><span>MSP program</span><select class="in" id="clf-mspp"><option value="">None · direct client</option>${(window.mspOpts?mspOpts():[]).map(([id,l])=>`<option value="${esc(id)}" ${id===curP?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
+      <div class="sm-t" style="margin-top:6px">${pFee!=null?`Fee applied automatically: <b>${pFee}%</b> from ${esc(prog.name)}. If the program's fee changes, this client follows it.`:prog?'This program has no fee set yet. Add it on the MSP programs page, or enter the fee below for now.':'Direct client: enter the MSP fee below (usually 0). Add programs on the MSP programs page.'}</div></section>
      <section class="card csec"><h3>Billing terms</h3><div class="formgrid">
-      ${f('msp','MSP fee %'+RQ_,+(c.msp*100).toFixed(4),'inputmode="decimal"')}
+      ${f('msp','MSP fee %'+RQ_,mspV,'inputmode="decimal"'+(pFee!=null?' readonly title="Set by the MSP program"':''))}
       ${f('terms','Pays in (days after week ends)'+RQ_,c.terms,'inputmode="numeric"')}
       ${f('otx','OT bill multiplier',c.otx,'inputmode="decimal"')}
       ${f('dtx','DT bill multiplier',c.dtx,'inputmode="decimal"')}
-      ${f('scomm','Sales commission % of profit',c.scomm||0,'inputmode="decimal"')}</div>
-      <div class="sm-t" style="margin-top:8px">Example: a $100.00 bill rate becomes ${$m(100*(1-(+c.msp||0)))} after the MSP fee; invoices are due ${c.terms||0} days after the week ends.</div></section>
-     ${!isNew&&k?`<div class="note">${k.t} candidate${k.t>1?'s are':' is'} placed here (${k.a} working). Changing these terms recalculates their billing, profit and commission.</div>`:''}
+      ${showSC?f('scomm','Sales commission % of profit',c.scomm||0,'inputmode="decimal"'):''}</div>
+      <div class="sm-t" style="margin-top:8px">Example: a $100.00 bill rate becomes ${$m(100*(1-(+mspV||0)/100))} after the MSP fee; invoices are due ${c.terms||0} days after the week ends.</div></section>
+     ${!isNew&&k?`<div class="note">${k.t} candidate${k.t>1?'s are':' is'} placed here (${k.a} working). Changing these terms recalculates their billing and profit.</div>`:''}
      <div class="row"><button class="btn pri" type="submit">${isNew?'Add client':'Save changes'}</button><button class="btn" type="button" data-act="cl-close">Cancel</button>${canDel?`<button class="btn" type="button" data-act="cl-del" style="margin-left:auto;color:var(--bad)">${U.clDelC?'Click again to delete':'Delete client'}</button>`:''}${Object.keys(e).length?'<span class="err">Fix the fields marked in red.</span>':''}</div>
     </form></aside>`;
   }
   return out;
 };
 const RQ_='<b class="req" aria-label="required"> *</b>';
+/* read the open client form as typed, so adding a contact or picking a program keeps everything */
+function clRead(){const g=k=>document.getElementById('clf-'+k),v=k=>g(k)?g(k).value.trim():'';const isNew=U.clEd==='new',old=isNew?{scomm:0}:client(U.clEd);
+  const pn=r=>{const t=v(r);return t===''?'':parseFloat(t)};
+  return {name:isNew?v('name').replace(/\s+/g,' '):U.clEd,phone:v('phone'),web:v('web'),addr:v('addr'),
+    msp:v('msp')===''?'':pn('msp')/100,terms:pn('terms'),otx:pn('otx'),dtx:pn('dtx'),scomm:g('scomm')?pn('scomm'):(old.scomm||0),
+    contacts:[...document.querySelectorAll('#clf .ccon')].map(r=>{const q=k=>(r.querySelector('[data-c="'+k+'"]')||{}).value||'';return {n:q('n').trim(),e:q('e').trim(),p:q('p').trim()}})}}
 function saveClient(){
-  const g=k=>document.getElementById('clf-'+k),v=k=>g(k)?g(k).value.trim():'',isNew=U.clEd==='new',e={},num=(k,req)=>{const r=v(k);if(r===''){if(req)e[k]='Required';return 0}const n=parseFloat(r);if(!(n>=0))e[k]='Enter a number, 0 or more';return n};
-  const o={name:isNew?v('name').replace(/\s+/g,' '):U.clEd,msp:num('msp',1)/100,terms:Math.round(num('terms',1)),otx:num('otx')||1,dtx:num('dtx')||1,scomm:num('scomm')};
+  const d=clRead(),isNew=U.clEd==='new',e={};
+  const num=(k,req)=>{const r=d[k];if(r===''){if(req)e[k]='Required';return 0}if(!(r>=0))e[k]='Enter a number, 0 or more';return r};
+  const pid=(document.getElementById('clf-mspp')||{}).value||'',pFee=pid&&window.mspFeeOf?mspFeeOf(pid):null;
+  const o={name:d.name,msp:pFee!=null?pFee/100:(d.msp===''?(e.msp='Required',0):(d.msp>=0?d.msp:(e.msp='Enter a number, 0 or more',0))),terms:Math.round(num('terms',1)),otx:num('otx')||1,dtx:num('dtx')||1,scomm:num('scomm')};
   if(!o.name)e.name='Enter the client name';else if(isNew&&ALLCL().some(c=>c.name.toLowerCase()===o.name.toLowerCase()))e.name='This client already exists';
   if(!e.msp&&o.msp>=1)e.msp='Must be under 100%';
   if(!e.scomm&&o.scomm>=100)e.scomm='Must be under 100%';
-  if(Object.keys(e).length){U.clErr=e;U.clDraft=Object.assign({},o,{msp:o.msp});render();return}
+  const cons=d.contacts.filter(x=>x.n||x.e||x.p);
+  d.contacts.forEach((x,i)=>{if(!x.n&&(x.e||x.p))e['c'+i]='Enter the contact\'s name';if(x.e&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.e))e['ce'+i]='Enter a valid email'});
+  if(Object.keys(e).length){U.clErr=e;U.clDraft=d;U.clMspD=pid;render();return}
   S.xc=S.xc||[];
-  if(isNew)S.xc.push(Object.assign(o,{pOTx:1.5,pDTx:2}));
+  if(isNew)S.xc.push(Object.assign({name:o.name,msp:o.msp,terms:o.terms,otx:o.otx,dtx:o.dtx,scomm:o.scomm},{pOTx:1.5,pDTx:2}));
   else{const x=S.xc.find(y=>y.name===o.name);if(x)Object.assign(x,o);else S.clients[o.name]={msp:o.msp,terms:o.terms,otx:o.otx,dtx:o.dtx,scomm:o.scomm}}
-  {const el=document.getElementById('clf-mspp');if(el){S.clMsp=S.clMsp||{};if(el.value)S.clMsp[o.name]=el.value;else delete S.clMsp[o.name]}U.clMspD=null}
+  S.clMsp=S.clMsp||{};if(pid)S.clMsp[o.name]=pid;else delete S.clMsp[o.name];U.clMspD=null;
+  S.clInfo=S.clInfo||{};S.clInfo[o.name]={addr:d.addr,web:d.web,phone:d.phone,contacts:cons};
   save();U.clEd=null;U.clErr=null;U.clDraft=null;render();
 }
 V.settings=()=>{
@@ -1033,7 +1067,9 @@ const ACT={
   'pay-close':()=>{S.locks['pay|'+U.payDate]={at:ASOF,by:role().label};save();render()},
   'rec-sel':d=>{U.recSel=d.v;render()},
   'cl-new':()=>{U.clEd='new';U.clMspD=null;U.clErr=null;U.clDraft=null;U.clDelC=false;render();const i=document.getElementById('clf-name');if(i)i.focus()},'cl-edit':d=>{U.clEd=d.n;U.clMspD=null;U.clErr=null;U.clDraft=null;U.clDelC=false;render()},'cl-close':()=>{U.clEd=null;U.clErr=null;U.clDraft=null;render()},
-  'cl-del':()=>{if(!U.clDelC){U.clDelC=true;render();return}S.xc=S.xc.filter(x=>x.name!==U.clEd);delete S.clients[U.clEd];save();U.clEd=null;U.clDelC=false;render()},
+  'clc-add':()=>{const d=clRead();d.contacts.push({n:'',e:'',p:''});U.clDraft=d;U.clMspD=(document.getElementById('clf-mspp')||{}).value||'';render()},
+  'clc-del':x=>{const d=clRead();d.contacts.splice(+x.v,1);U.clDraft=d;U.clErr=null;U.clMspD=(document.getElementById('clf-mspp')||{}).value||'';render()},
+  'cl-del':()=>{if(!U.clDelC){U.clDelC=true;render();return}S.xc=S.xc.filter(x=>x.name!==U.clEd);delete S.clients[U.clEd];if(S.clInfo)delete S.clInfo[U.clEd];if(S.clMsp)delete S.clMsp[U.clEd];save();U.clEd=null;U.clDelC=false;render()},
   'cm-view':d=>{U.cmSel=d.v;U.cmDr=true;U.cmF='all';render();window.scrollTo(0,0)},'cm-close':()=>{U.cmDr=false;render();window.scrollTo(0,0)},'cm-f':d=>{U.cmF=d.v;render()},
   'cm-step':d=>{const r=role();let dt=commission(U.mon);if(['rec','lead'].includes(r.kind))dt=dt.filter(x=>x.R===r.p);const ns=dt.map(x=>x.R),i=ns.indexOf(U.cmSel)+(+d.d);if(ns[i]){U.cmSel=ns[i];U.cmF='all';render()}},
   'comm-lock':()=>{S.locks['comm|'+U.mon]=true;save();render()},
@@ -1257,28 +1293,89 @@ Object.assign(ACT,{'ts-vm':()=>{U.tsVm=!U.tsVm;render()},
  'mt-wvm':d=>{U.mtOpen=U.mtOpen||{};U.mtOpen[d.v]=!U.mtOpen[d.v];render()}});
 
 const VURL={'SAP Fieldglass':'https://www.fieldglass.net','WAND':'https://app.wandtech.com','Shiftwise':'https://www.shiftwise.net','Beeline':'https://login.beeline.com','Covendis':'https://portal.covendis.com','Medefis':'https://www.medefis5.com','Pixid VMS':'https://app.pixid.com','Vector VMS':'https://www.vectorvms.com','VNDLY':'https://app.vndly.com','WHSN':'https://portal.whsn.org','Workforce Logic':'https://www.workforcelogiq.com'};
+/* logins added on this page are kept in S.vmsAdd and appended to VMS, so saved indexes never move */
+(S.vmsAdd||[]).forEach(v=>VMS.push(v));
+const VM_CODES=['None','Email code','Text message code','Authenticator app','Fixed login code'];
+const vmLive=()=>VMS.map((v,i)=>({v,i,s:vmsSt(i)})).filter(x=>!x.s.del);
+const vmOk=s=>!!(s.user&&s.pwSet);
+/* what a login test checks; returns the first problem, or '' when the details are complete */
+const vmCheck=(v,s)=>{const url=s.url||VURL[v[1]]||'';
+  if(!s.active)return 'Login is not active';if(!/^https?:\/\/\S+\.\S+/.test(url))return 'Login URL is missing or not valid';
+  if(!s.user)return 'User ID is missing';if(!s.pwSet)return 'Password is missing';
+  if(s.otpT==='Fixed login code'&&!s.code)return 'Login code is missing';return ''};
 V.portals=()=>{
-  const ed=canEdit(),f=U.vmF||'all';
-  const all=VMS.map((v,i)=>{const s=vmsSt(i);return {v,i,s,ok:!!(s.user&&s.pwSet)}});
-  const rows=all.filter(x=>f==='all'||(f==='miss'?!x.ok&&x.s.active:f==='otp'?x.s.otpT&&x.s.otpT!=='None':!x.s.active));
-  const ro=ed?'':'disabled';
-  const tr=rows.map(({v,i,s,ok})=>`<tr class="${s.active?'':'ended'}">
+  const ed=canEdit(),f=U.vmF||'all',q=(U.vmQ||'').toLowerCase();
+  const all=vmLive().map(x=>Object.assign(x,{ok:vmOk(x.s)}));
+  const rows=all.filter(x=>f==='all'||(f==='miss'?!x.ok&&x.s.active:f==='otp'?x.s.otpT&&x.s.otpT!=='None':f==='fail'?x.s.test&&!x.s.test.ok:!x.s.active))
+    .filter(x=>!q||(x.v[0]+' '+x.v[1]+' '+(x.v[2]||'')+' '+(x.s.user||'')).toLowerCase().includes(q));
+  const testCell=s=>s.test?(s.test.ok?pill('Login OK · '+fds(s.test.d),'good'):pill('Failed · '+fds(s.test.d),'bad')+(s.test.why?`<div class="sm-t">${esc(s.test.why)}</div>`:'')):'<span class="mut">Not tested</span>';
+  const tr=rows.map(({v,i,s,ok})=>{const url=s.url||VURL[v[1]]||'';return `<tr class="${s.active?'':'ended'}">
     <td class="nm">${esc(v[0])}<div class="sm-t">${esc(v[1])}</div></td>
-    <td><input class="in" style="min-width:200px" data-f="vmurl" data-k="${i}" value="${esc(s.url||VURL[v[1]]||'')}" ${ro} aria-label="Login page for ${esc(v[0])}"></td>
-    <td><input class="in" style="min-width:150px" data-f="vmu" data-k="${i}" value="${esc(s.user||'')}" placeholder="User ID" autocomplete="off" ${ro} aria-label="User ID for ${esc(v[0])}"></td>
-    <td><input class="in" style="min-width:130px" type="password" data-f="vmpw" data-k="${i}" value="" placeholder="${s.pwSet?'•••••••• saved':'Password'}" autocomplete="new-password" ${ro} aria-label="Password for ${esc(v[0])}"></td>
-    <td>${sel('vmotp',[['None','None'],['Email code','Email code'],['Text message code','Text message code'],['Authenticator app','Authenticator app']],s.otpT||'None',`data-k="${i}" ${ro}`)}</td>
-    <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="vmact" data-k="${i}" ${s.active?'checked':''} ${ro}> Active</label></td>
-    <td style="white-space:nowrap">${s.test?(s.test.ok?pill('Login OK · '+fds(s.test.d),'good'):pill('Failed · '+fds(s.test.d),'bad')):'<span class="mut">Not tested</span>'}${ed?` <button class="btn sm" data-act="vm-test" data-v="${i}">Test login</button>`:''}</td></tr>`).join('');
-  const saved=all.filter(x=>x.ok).length,act=all.filter(x=>x.s.active).length,otp=all.filter(x=>x.s.otpT&&x.s.otpT!=='None').length;
-  return head('Client VMS','Save the login for each client portal here. Every Monday the system uses these logins to open the portal, apply the filter and save a screenshot. The screenshots are shown on the Timesheets page.')+
-  `<section class="card"><div class="pad"><div class="chips">${[['all','All '+all.length],['miss','Login missing '+all.filter(x=>!x.ok&&x.s.active).length],['otp','Needs code '+otp],['off','Not active '+(all.length-act)]].map(([k,l])=>`<button class="chip ${f===k?'on':''}" data-act="vm-f" data-v="${k}">${l}</button>`).join('')}</div></div>
-  <div class="tbl"><table class="clist"><thead><tr><th>Client · portal</th><th>Login page</th><th>User ID</th><th>Password</th><th>Login code</th><th>Status</th><th>Login test</th></tr></thead><tbody>${tr||'<tr><td colspan="7" class="empty">No accounts match this filter.</td></tr>'}</tbody></table></div></section>`};
+    <td>${url?`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url.replace(/^https?:\/\//,''))}</a>`:'<span class="mut">—</span>'}</td>
+    <td>${s.user?esc(s.user):'<span class="mut">missing</span>'}</td>
+    <td>${s.pwSet?'•••••••• <span class="sm-t">saved</span>':'<span class="mut">missing</span>'}</td>
+    <td>${esc(s.otpT||'None')}${s.otpT==='Fixed login code'?`<div class="sm-t">${s.code?'code saved':'code missing'}</div>`:''}</td>
+    <td>${s.active?pill('Active','good'):pill('Not active','warn')}</td>
+    <td>${testCell(s)}</td>
+    <td style="white-space:nowrap;text-align:right">${ed?`<button class="btn sm" data-act="vm-test" data-v="${i}">Test login</button> `:''}<button class="btn sm" data-act="vm-edit" data-v="${i}">${ed?'Edit':'View'}</button></td></tr>`}).join('');
+  const act=all.filter(x=>x.s.active).length,otp=all.filter(x=>x.s.otpT&&x.s.otpT!=='None').length,fail=all.filter(x=>x.s.test&&!x.s.test.ok).length;
+  let dr='';
+  if(U.vmDr!=null){const isNew=U.vmDr==='new',i=+U.vmDr,v=isNew?['','','']:VMS[i],s0=isNew?{active:true,otpT:'None'}:vmsSt(i),d=U.vmD||{},e=U.vmErr||{};
+    if(isNew||v){const val=k=>d[k]!=null?d[k]:k==='client'?(v[2]||v[0]):k==='portal'?v[1]:k==='url'?(s0.url||VURL[v[1]]||''):k==='user'?(s0.user||''):k==='otpT'?(s0.otpT||'None'):k==='code'?(s0.code||''):k==='active'?s0.active!==false:'';
+      const dis=ed?'':'disabled',er=k=>e[k]?`<span class="err">${esc(e[k])}</span>`:'';
+      const opt=(o,cur)=>o.map(([k,l])=>`<option value="${esc(k)}" ${k===cur?'selected':''}>${esc(l)}</option>`).join('');
+      const clients=[...new Set(ALLCL().map(c=>c.name).concat(VMS.map(x=>x[2]).filter(Boolean)))].sort((x,y)=>x.localeCompare(y));
+      const portals=[...new Set(Object.keys(VURL).concat(VMS.map(x=>x[1])))].sort();
+      const fixed=val('otpT')==='Fixed login code';
+      const body=`<div class="msp-form">
+        <label class="fld" for="vmf-client"><span>Client${RQ_}</span><select class="in" id="vmf-client" ${dis}>${opt([['','Pick a client']].concat(clients.map(c=>[c,c])),val('client'))}</select>${er('client')}</label>
+        <label class="fld" for="vmf-portal"><span>VMS portal${RQ_}</span><select class="in" id="vmf-portal" ${dis}>${opt([['','Pick a portal']].concat(portals.map(x=>[x,x])),val('portal'))}</select>${er('portal')}</label>
+        <label class="fld" for="vmf-url" style="grid-column:1/-1"><span>Login URL${RQ_}</span><input class="in" id="vmf-url" type="url" value="${esc(val('url'))}" placeholder="https://" ${dis}>${er('url')}</label>
+        <label class="fld" for="vmf-user"><span>User ID</span><input class="in" id="vmf-user" value="${esc(val('user'))}" autocomplete="off" ${dis}></label>
+        <label class="fld" for="vmf-pw"><span>Password</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input class="in" id="vmf-pw" type="password" value="${esc(d.pw||'')}" placeholder="${s0.pwSet?'Saved · leave blank to keep':'Password'}" autocomplete="new-password" style="flex:1" ${dis}><button class="btn sm" type="button" data-act="vmf-eye" aria-label="Show or hide password">Show</button></span>${s0.pwSet&&ed?`<label style="display:flex;gap:6px;align-items:center;margin-top:4px" class="sm-t"><input type="checkbox" id="vmf-pwclr"> Remove saved password</label>`:''}</label>
+        <label class="fld" for="vmf-otpT"><span>Login code</span><select class="in" id="vmf-otpT" ${dis}>${opt(VM_CODES.map(x=>[x,x]),val('otpT'))}</select></label>
+        <label class="fld" for="vmf-code"><span>Fixed login code${fixed?RQ_:''}</span><input class="in" id="vmf-code" value="${esc(val('code'))}" autocomplete="off" placeholder="${fixed?'e.g. company or site code':'Only for “Fixed login code”'}" ${fixed&&ed?'':'disabled'}>${er('code')}</label>
+        <label class="fld" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="vmf-active" ${val('active')?'checked':''} ${dis}> <span>Active · used for the Monday screenshot run</span></label></div>
+        <div class="sm-t" style="margin:10px 0">For email or text codes, the code is sent each time someone logs in, so there is nothing to save here.</div>
+        ${!isNew?`<section class="card pad" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;align-items:center"><div><b>Login test</b><div style="margin-top:4px">${testCell(s0)}</div></div>${ed?'<button class="btn sm" type="button" data-act="vmf-test">Save &amp; test login</button>':''}</div></section>`:''}
+        ${Object.keys(e).length?'<div class="banner warn" style="margin-bottom:10px">Fix the fields marked in red.</div>':''}
+        <div class="row">${ed?`<button class="btn pri" data-act="vmf-save">${isNew?'Add login':'Save changes'}</button>`:''}<button class="btn" data-act="vm-close">${ed?'Cancel':'Close'}</button>${ed&&!isNew?(U.vmDel?`<span style="margin-left:auto" class="sm-t">Remove this login?</span> <button class="btn sm" data-act="vm-del" style="color:var(--bad)">Yes, remove</button> <button class="btn sm" data-act="vm-nodel">No</button>`:'<button class="btn" data-act="vm-ask" style="margin-left:auto;color:var(--bad)">Remove login</button>'):''}</div>`;
+      dr=drawer(isNew?'Add VMS login':(ed?'Edit · ':'')+v[0],isNew?'':esc(v[1]),body,'vm-close')}}
+  return head('Client VMS','Login URL, user ID, password and login code for each client portal. Every Monday the system uses the active logins to open the portal, apply the filter and save a screenshot for the Timesheets page.',ed?'<button class="btn pri" data-act="vm-new">+ Add VMS login</button>':'')+
+  `<section class="card"><div class="pad row" style="justify-content:space-between;align-items:center"><div class="chips">${[['all','All '+all.length],['miss','Login missing '+all.filter(x=>!x.ok&&x.s.active).length],['otp','Needs code '+otp],['fail','Test failed '+fail],['off','Not active '+(all.length-act)]].map(([k,l])=>`<button class="chip ${f===k?'on':''}" data-act="vm-f" data-v="${k}">${l}</button>`).join('')}</div>
+    <input class="in" type="search" data-f="vmq" style="max-width:240px" placeholder="Search client, portal, user ID" value="${esc(U.vmQ||'')}" aria-label="Search VMS logins"></div>
+  <div class="tbl"><table class="clist"><thead><tr><th>Client · portal</th><th>Login URL</th><th>User ID</th><th>Password</th><th>Login code</th><th>Status</th><th>Login test</th><th></th></tr></thead><tbody>${tr||'<tr><td colspan="8" class="empty">No logins match.</td></tr>'}</tbody></table></div></section>
+  <div class="sm-t">Passwords are never shown again after saving. In this prototype “Test login” checks that the details are complete; the live version will sign in to the portal.</div>`+dr};
+/* read the open form as typed */
+const vmRead=()=>{const g=k=>document.getElementById('vmf-'+k);const v=k=>g(k)?g(k).value.trim():'';return {client:v('client'),portal:v('portal'),url:v('url'),user:v('user'),pw:g('pw')?g('pw').value:'',pwclr:!!(g('pwclr')&&g('pwclr').checked),otpT:v('otpT')||'None',code:v('code'),active:!!(g('active')&&g('active').checked)}};
+function vmSave(){const d=vmRead(),e={},isNew=U.vmDr==='new';
+  if(!d.client)e.client='Pick a client';if(!d.portal)e.portal='Pick a portal';
+  if(!/^https?:\/\/\S+\.\S+/.test(d.url))e.url='Enter the full login URL, starting with https://';
+  if(d.otpT==='Fixed login code'&&!d.code){const old=isNew?{}:vmsSt(+U.vmDr);if(!old.code)e.code='Enter the login code'}
+  if(!isNew&&!e.client&&!e.portal&&vmLive().some(x=>x.i!==+U.vmDr&&x.v[2]===d.client&&x.v[1]===d.portal))e.portal='This client already has a login for this portal';
+  if(isNew&&!e.client&&!e.portal&&vmLive().some(x=>(x.v[2]||x.v[0])===d.client&&x.v[1]===d.portal))e.portal='This client already has a login for this portal';
+  if(Object.keys(e).length){U.vmErr=e;U.vmD=d;render();return null}
+  let i;if(isNew){const v=[d.client,d.portal,d.client];S.vmsAdd=S.vmsAdd||[];S.vmsAdd.push(v);VMS.push(v);i=VMS.length-1}
+  else{i=+U.vmDr;const v=VMS[i];if(v[2]!==d.client||v[1]!==d.portal){v[1]=d.portal;v[2]=d.client;if(!v[0]||v[0]===v[2])v[0]=d.client;S.vmsEd=S.vmsEd||{};S.vmsEd[i]=[v[0],v[1],v[2]]}}
+  const s=vmsSt(i),before=JSON.stringify([s.url,s.user,s.pwSet,s.otpT,s.code,s.active]);
+  s.url=d.url;s.user=d.user;s.otpT=d.otpT;s.code=d.otpT==='Fixed login code'?(d.code||s.code||''):'';s.active=d.active;
+  if(d.pw)s.pwSet=true;else if(d.pwclr)s.pwSet=false; /* the password itself is never stored in the browser */
+  if(JSON.stringify([s.url,s.user,s.pwSet,s.otpT,s.code,s.active])!==before)delete s.test;
+  S.vms[i]=s;save();U.vmErr=null;U.vmD=null;return i}
+/* edits to the built-in list survive a reload */
+Object.entries(S.vmsEd||{}).forEach(([i,v])=>{if(VMS[+i])VMS[+i]=v});
+const vmTest=i=>{const s=vmsSt(i),why=vmCheck(VMS[i],s);s.test={d:ASOF,ok:!why,why};S.vms[i]=s;save()};
 Object.assign(ACT,{'vm-f':d=>{U.vmF=d.v;render()},
- 'vm-test':d=>{const i=+d.v,s=vmsSt(i);s.test={d:ASOF,ok:!!(s.user&&s.pwSet)};S.vms[i]=s;save();render()}});
-document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!['vmurl','vmu','vmpw','vmotp','vmact'].includes(f))return;const i=+el.dataset.k,s=vmsSt(i);
-  if(f==='vmurl')s.url=el.value.trim();else if(f==='vmu')s.user=el.value.trim();else if(f==='vmpw'){if(el.value){s.pwSet=true;el.value=''}}else if(f==='vmotp')s.otpT=el.value;else if(f==='vmact')s.active=el.checked;
-  delete s.test;S.vms[i]=s;save();render()});
+ 'vm-test':d=>{vmTest(+d.v);render()},
+ 'vm-new':()=>{U.vmDr='new';U.vmD=null;U.vmErr=null;U.vmDel=false;render()},
+ 'vm-edit':d=>{U.vmDr=d.v;U.vmD=null;U.vmErr=null;U.vmDel=false;render()},
+ 'vm-close':()=>{U.vmDr=null;U.vmD=null;U.vmErr=null;U.vmDel=false;render()},
+ 'vm-ask':()=>{U.vmD=vmRead();U.vmDel=true;render()},'vm-nodel':()=>{U.vmDel=false;render()},
+ 'vm-del':()=>{const i=+U.vmDr,s=vmsSt(i);s.del=true;S.vms[i]=s;save();U.vmDr=null;U.vmDel=false;render()},
+ 'vmf-save':()=>{if(vmSave()!=null){U.vmDr=null;render()}},
+ 'vmf-test':()=>{const i=vmSave();if(i!=null){vmTest(i);U.vmDr=String(i);render()}},
+ 'vmf-eye':(d,el)=>{const p=document.getElementById('vmf-pw');if(!p)return;p.type=p.type==='password'?'text':'password';const b=document.querySelector('[data-act="vmf-eye"]');if(b)b.textContent=p.type==='password'?'Show':'Hide'}});
+document.addEventListener('change',e=>{if(e.target.id==='vmf-otpT'||e.target.id==='vmf-portal'){const d=vmRead();if(e.target.id==='vmf-portal'&&VURL[d.portal]&&(!d.url||Object.values(VURL).includes(d.url)))d.url=VURL[d.portal];U.vmD=d;render()}});
 
 /* ---------- 2. Monthly timesheet with daily overtime ---------- */
 const eomA=s=>{const a=s.split('-');return iso(Date.UTC(+a[0],+a[1],0))};
@@ -1301,13 +1398,13 @@ V.monthly=()=>{
   const weeks=[];for(let we=addD(first,(7-dow(first))%7);addD(we,-6)<=last;we=addD(we,7))weeks.push(we);
   const tv=pdA()[c.name],g=tv?gsa(tv.loc):null,rate=g?g.lod+g.mie:0,TD=S.tday||{},DX=S.dx||{};
   const onA=d=>d>=c.start&&(!c.end||d<=c.end),pct=h=>pdPct(h);
-  const XK=[['hol','Holiday'],['on','On-call'],['cb','Call-back'],['pto','PTO']];
-  const z=()=>({h:0,r:0,o:0,x:0,hol:0,on:0,cb:0,pto:0,pd:0,tv:0});
+  const XK=[['hol','Holiday'],['on','On-call'],['cb','Call-back'],['pto','PTO'],['ori','Orientation'],['trn','Training']];
+  const z=()=>({h:0,r:0,o:0,x:0,hol:0,on:0,cb:0,pto:0,ori:0,trn:0,pd:0,tv:0});
   let body='',T=z(),F={o:0};
   const cellIn=(k,v,f,lab)=>ed?`<input class="in h" type="number" min="0" max="24" step="0.25" data-f="${f}" data-k="${esc(k)}" value="${v||''}" placeholder="0" aria-label="${lab}">`:$n(v);
   weeks.forEach(we=>{const sp=splitWeek(c.name,we,st),fed=splitWeek(c.name,we,'--');let W=z();
     const op=!!(U.mtOpen&&U.mtOpen[we]);
-    body+=`<tr class="wkh"><td colspan="${10+(tv?1:0)}"><div class="row" style="justify-content:space-between;align-items:center"><b>Week ending ${fd(we)}</b><button class="btn sm ${op?'':'pri'}" data-act="mt-wvm" data-v="${we}">${op?'Hide VMS screenshot':'VMS screenshot for this week'}</button></div>${op?`<div style="max-width:760px">${vmPanel(c.client,we)}</div>`:''}</td></tr>`;
+    body+=`<tr class="wkh"><td colspan="${6+XK.length+(tv?1:0)}"><div class="row" style="justify-content:space-between;align-items:center"><b>Week ending ${fd(we)}</b><button class="btn sm ${op?'':'pri'}" data-act="mt-wvm" data-v="${we}">${op?'Hide VMS screenshot':'VMS screenshot for this week'}</button></div>${op?`<div style="max-width:760px">${vmPanel(c.client,we)}</div>`:''}</td></tr>`;
     sp.forEach((x,i)=>{const k=c.name+'|'+x.d,ex=DX[k]||{},trav=!!TD[k],p=tv&&onA(x.d)?gsaDay(g,x.d)*(trav?pct(x.h):1):0;
       const add=o=>{o.h+=x.h;o.r+=x.r;o.o+=x.o;o.x+=x.x;XK.forEach(([q])=>o[q]+=ex[q]||0);o.pd+=p;if(trav)o.tv++};
       add(W);if(x.d<first||x.d>last)return;add(T);F.o+=fed[i].o;const w=dow(x.d),wkend=w===0||w===6;
@@ -1319,7 +1416,7 @@ V.monthly=()=>{
     body+=`<tr class="wsub"><td>Week ending ${fds(we)}${addD(we,-6)<first||we>last?' <span class="sm-t">(part in next/previous month)</span>':''}</td><td class="n">${$n(W.h)}</td><td class="n">${$n(W.r)}</td><td class="n">${$n(W.o)}</td><td class="n">${$n(W.x)}</td>${XK.map(([q])=>`<td class="n">${$n(W[q])}</td>`).join('')}<td>${W.tv?W.tv+' travel':''}</td>${tv?`<td class="n">${$m(W.pd)}</td>`:''}</tr>`});
   const otPay=T.o*c.pOT,dtPay=T.x*c.pST*2,oth=T.hol+T.on+T.cb+T.pto,months=[...new Set(WEEKS.filter(w=>w<=LAST_WK).map(w=>w.slice(0,7)))].reverse();
   const stOpts=[...new Set([c.state,'CA','AK','NV','CO','IL','TX','NY'].filter(Boolean))].map(s=>[s,s+' · '+stName(s)+(s===c.state?' (work state)':'')]);
-  return head('Timesheets','Hours for each day of the month. The system splits hours worked into regular, overtime and double time using the rule for the state where the person works. Holiday, on-call, call-back and PTO hours are entered in their own columns.')+
+  return head('Timesheets','Hours for each day of the month. The system splits hours worked into regular, overtime and double time using the rule for the state where the person works. Holiday, on-call, call-back, PTO, orientation and training hours are entered in their own columns, and travel days are marked Yes or No.')+
   `<section class="card pad"><div class="row" style="align-items:flex-end">${fld('Worker',`<input class="in" type="search" list="mtn-list" data-f="mtn" value="${esc(U.mtN)}" placeholder="Search name or client" autocomplete="off" aria-label="Search worker"><datalist id="mtn-list">${ws.map(x=>`<option value="${esc(x.name)}" label="${esc(x.client+' · '+x.pt+(pdA()[x.name]?' · traveller':''))}"></option>`).join('')}</datalist>`,'flex:1 1 240px;max-width:340px')}${fld('Month',sel('mtm',months.map(m=>[m,monLabel(m)]),mon))}${fld('Overtime rule of state',sel('mtst',stOpts,st))}</div>
   ${tv?`<div class="banner" style="margin-top:8px"><b>Traveller · ${esc(g.city)} · ${$m(rate)}/day per diem.</b> Set <b>Travel day</b> to Yes on arrival and departure days. Per diem that day depends on hours worked: ${pdCfg().tiers.map((t,i,a)=>t[0]+(a[i+1]?'–'+(a[i+1][0]-0.01):'+')+' hrs '+t[1]+'%').join(' · ')} <span class="sm-t">(set on the Per diem page)</span>.</div>`:''}</section>
 <section class="card"><div class="tbl"><table class="mtt"><thead><tr><th>Day</th><th class="n">Hours worked</th><th class="n">Regular</th><th class="n">Overtime</th><th class="n">Double time</th>${XK.map(([,l])=>`<th class="n">${l}</th>`).join('')}<th>Travel day</th>${tv?'<th class="n">Per diem</th>':''}</tr></thead><tbody>${body}</tbody><tfoot><tr><td>Month total</td><td class="n">${$n(T.h)}</td><td class="n">${$n(T.r)}</td><td class="n">${$n(T.o)}</td><td class="n">${$n(T.x)}</td>${XK.map(([q])=>`<td class="n">${$n(T[q])}</td>`).join('')}<td>${T.tv?T.tv+' travel':''}</td>${tv?`<td class="n">${$m(T.pd)}</td>`:''}</tr></tfoot></table></div></section>
@@ -1560,42 +1657,44 @@ Object.assign(ACT,{'mg-tab':d=>{U.mgT=d.v;render()},'mg-reset':()=>{S.mgrP=MGR_D
 
 /* ---------- 6c. MSP programs ---------- */
 const mspList=()=>{if(!S.msp){S.msp=VMS.map((v,i)=>{const fs=sampleFS(v[0]),n=[8,12,15,20,25,30][i%6];return {id:'m'+i,name:v[0],client:v[2]||'',vms:v[1],spend:Math.round(fs*n*10)/10,vendors:n,tier:['Tier 1','Tier 1','Tier 2'][i%3],sp:'',fee:'',start:'',notes:''}})}return S.msp};
-const MSPF=[['name','Program name','text'],['client','Client','client'],['vms','VMS portal','vms'],['spend','Total spend ($M / year)','number'],['vendors','Number of vendors','number'],['tier','MSP tier','tier'],['sp','Sales person (TBD)','sp'],['fee','MSP fee % (TBD)','number'],['start','Program start (TBD)','date'],['notes','Notes (TBD)','text']];
-window.mspOpts=()=>mspList().map(m=>[m.id,m.name+' · '+m.vms]);
-window.mspName=id=>{const m=id&&mspList().find(x=>x.id===id);return m?esc(m.name)+`<div class="sm-t">${esc(m.vms)}</div>`:'<span class="mut">Direct</span>'};
-document.addEventListener('change',e=>{if(e.target.id!=='clf-mspp')return;U.clMspD=e.target.value;const m=mspList().find(x=>x.id===e.target.value),f=document.getElementById('clf-msp');if(m&&m.fee!==''&&m.fee!=null&&f)f.value=m.fee});
+const MSPF=[['name','Name','text'],['fee','Fee %','number'],['spend','Total spend ($M / year)','number'],['vendors','Number of vendors','number'],['tier','Tier','tier']];
+window.mspOpts=()=>mspList().map(m=>[m.id,m.name+(m.fee!==''&&m.fee!=null?' · '+m.fee+'%':'')]);
+window.mspName=id=>{const m=id&&mspList().find(x=>x.id===id);return m?esc(m.name)+`<div class="sm-t">${esc(m.tier||'')}</div>`:'<span class="mut">Direct</span>'};
+window.mspList=mspList;
+window.mspFeeOf=id=>{const m=id&&mspList().find(x=>x.id===id);if(!m||m.fee===''||m.fee==null)return null;const v=parseFloat(m.fee);return v>=0?v:null};
+document.addEventListener('change',e=>{if(e.target.id!=='clf-mspp')return;const d=clRead();U.clMspD=e.target.value;const mf=document.getElementById('clf-msp');if(mf&&mf.readOnly&&mspFeeOf(U.clMspD)==null)d.msp='';U.clDraft=d;render()});
 V.msp=()=>{
   const ed=['admin','finance'].includes(role().kind),L0=mspList(),pl=scPlans().p1,q=(U.mspQ||'').toLowerCase();
-  const rows=L0.filter(m=>!q||[m.name,m.client,m.vms,m.tier,m.sp].join(' ').toLowerCase().includes(q));
+  const rows=L0.filter(m=>!q||[m.name,m.tier].join(' ').toLowerCase().includes(q));
   const fsOf=m=>m.vendors>0?m.spend/m.vendors:0;
-  const tr=rows.map(m=>{const fs=fsOf(m),cl=clsOf(pl,fs),del=U.mspDel===m.id;return `<tr>
-    <td class="nm">${esc(m.name)}</td><td>${esc(m.client||'—')}</td><td>${esc(m.vms)}</td><td class="n">$${(+m.spend).toFixed(1)}M</td><td class="n">${m.vendors}</td><td>${esc(m.tier)}</td><td class="n">$${fs.toFixed(2)}M</td><td>${cl?pill('Class '+cl.c,'info'):pill('Below D','warn')}</td>
+  const tr=rows.map(m=>{const del=U.mspDel===m.id;return `<tr>
+    <td class="nm">${esc(m.name)}</td><td class="n">${m.fee!==''&&m.fee!=null?esc(m.fee)+'%':'<span class="mut">—</span>'}</td><td class="n">$${(+m.spend).toFixed(1)}M</td><td class="n">${m.vendors}</td><td>${esc(m.tier)}</td>
     <td style="white-space:nowrap;text-align:right">${ed?(del?`<span class="sm-t">Delete?</span> <button class="btn sm" data-act="msp-del" data-v="${m.id}">Yes, delete</button> <button class="btn sm" data-act="msp-nodel">No</button>`:`<button class="btn sm" data-act="msp-edit" data-v="${m.id}">Edit</button> <button class="btn sm" data-act="msp-ask" data-v="${m.id}">Delete</button>`):`<button class="btn sm" data-act="msp-edit" data-v="${m.id}">View</button>`}</td></tr>`}).join('');
   let dr='';
-  if(U.mspEd){const isNew=U.mspEd==='new',m=isNew?{name:'',client:'',vms:'SAP Fieldglass',spend:'',vendors:'',tier:'Tier 1',sp:'',fee:'',start:'',notes:''}:L0.find(x=>x.id===U.mspEd);
+  if(U.mspEd){const isNew=U.mspEd==='new',m=isNew?{name:'',fee:'',spend:'',vendors:'',tier:'Tier 1'}:L0.find(x=>x.id===U.mspEd);
     if(m){const codes=[...new Set(S.cands.map(c=>c.client))].sort(),brands=[...new Set(VMS.map(v=>v[1]))].sort(),sps=Object.keys(scPeople()).sort(),dis=ed?'':'disabled';
       const opt=(o,v)=>o.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x||'—')}</option>`).join('');
       const field=([k,l,t])=>{const v=m[k]==null?'':m[k],id='msp-'+k;let h;
         if(t==='client')h=`<select class="in" id="${id}" ${dis}>${opt(['',...codes],v)}</select>`;else if(t==='vms')h=`<select class="in" id="${id}" ${dis}>${opt(brands,v)}</select>`;
         else if(t==='tier')h=`<select class="in" id="${id}" ${dis}>${opt(['Tier 1','Tier 2','Tier 3'],v)}</select>`;else if(t==='sp')h=`<select class="in" id="${id}" ${dis}>${opt(['',...sps],v)}</select>`;
-        else h=`<input class="in" id="${id}" type="${t}" ${t==='number'?'min="0" step="any"':''} value="${esc(v)}" ${dis}>`;
+        else h=`<input class="in" id="${id}" type="${t}" ${t==='number'?'min="0" step="any"'+(k==='fee'?' max="99.99" placeholder="e.g. 3.5"':''):''} value="${esc(v)}" ${dis}>`;
         return `<label class="fld" for="${id}"><span>${l}</span>${h}</label>`};
-      const fs=fsOf(m),cl=clsOf(pl,fs);
-      dr=drawer(isNew?'Add MSP program':(ed?'Edit ':'')+m.name,isNew?'':'Fair share $'+fs.toFixed(2)+'M · '+(cl?'Class '+cl.c:'Below D'),`<div class="msp-form">${MSPF.map(field).join('')}</div>
-        <div class="sm-t" style="margin:10px 0">Fair share = total spend ÷ number of vendors. It sets the class for sales commission.</div>
+      dr=drawer(isNew?'Add MSP program':(ed?'Edit ':'')+m.name,'',`<div class="msp-form">${MSPF.map(field).join('')}</div>
+        <div class="sm-t" style="margin:10px 0">Fee % is taken off every bill rate for clients on this program.</div>
         ${U.mspErr?`<div class="banner warn" style="margin-bottom:10px">${esc(U.mspErr)}</div>`:''}
         <div class="row">${ed?`<button class="btn pri" data-act="msp-save">${isNew?'Add program':'Save changes'}</button>`:''}<button class="btn" data-act="msp-close">${ed?'Cancel':'Close'}</button></div>`,'msp-close')}}
-  return head('MSP programs','Every MSP program Generis Tek supplies to. Total spend ÷ number of vendors gives the fair share, which sets the class used for sales commission.',ed?'<button class="btn pri" data-act="msp-new">Add MSP program</button>':'')+
-  `<div class="row"><input class="in" type="search" data-f="mspq" style="max-width:300px" placeholder="Search program, client, VMS, tier" value="${esc(U.mspQ||'')}" aria-label="Search MSP programs"><span class="sm-t">${rows.length} of ${L0.length} programs</span></div>
-  <section class="card"><div class="tbl"><table class="clist"><thead><tr><th>Program</th><th>Client</th><th>VMS</th><th class="n">Total spend</th><th class="n">Vendors</th><th>Tier</th><th class="n">Fair share</th><th>Class</th><th></th></tr></thead>
-  <tbody>${tr||'<tr><td colspan="9" class="empty">No MSP programs match.</td></tr>'}</tbody></table></div></section>
+  return head('MSP programs','Every MSP program Generis Tek supplies to: its fee, total spend, number of vendors and tier.',ed?'<button class="btn pri" data-act="msp-new">Add MSP program</button>':'')+
+  `<div class="row"><input class="in" type="search" data-f="mspq" style="max-width:300px" placeholder="Search name or tier" value="${esc(U.mspQ||'')}" aria-label="Search MSP programs"><span class="sm-t">${rows.length} of ${L0.length} programs</span></div>
+  <section class="card"><div class="tbl"><table class="clist"><thead><tr><th>Name</th><th class="n">Fee %</th><th class="n">Total spend</th><th class="n">Number of vendors</th><th>Tier</th><th></th></tr></thead>
+  <tbody>${tr||'<tr><td colspan="6" class="empty">No MSP programs match.</td></tr>'}</tbody></table></div></section>
   <div class="sm-t">Spend and vendor numbers are samples until Kekin shares the real ones.</div>`+dr};
 Object.assign(ACT,{'msp-new':()=>{U.mspEd='new';U.mspErr='';render()},'msp-edit':d=>{U.mspEd=d.v;U.mspErr='';render()},'msp-close':()=>{U.mspEd=null;U.mspErr='';render()},
  'msp-ask':d=>{U.mspDel=d.v;render()},'msp-nodel':()=>{U.mspDel=null;render()},
  'msp-del':d=>{S.msp=mspList().filter(m=>m.id!==d.v);U.mspDel=null;save();render()},
  'msp-save':()=>{const g=k=>{const el=document.getElementById('msp-'+k);return el?el.value.trim():''};const name=g('name'),sp=parseFloat(g('spend')),vn=parseInt(g('vendors'));
    if(!name){U.mspErr='Enter a program name.';render();return}if(!(sp>=0)||g('spend')===''){U.mspErr='Enter the total spend in $M per year.';render();return}if(!(vn>=1)){U.mspErr='Number of vendors must be 1 or more.';render();return}
-   const rec={name,client:g('client'),vms:g('vms'),spend:sp,vendors:vn,tier:g('tier'),sp:g('sp'),fee:g('fee'),start:g('start'),notes:g('notes')};
+   const fee=g('fee'),fv=parseFloat(fee);if(fee===''||!(fv>=0&&fv<100)){U.mspErr='Enter the fee % (0 to under 100).';render();return}
+   const rec={name,fee:String(fv),spend:sp,vendors:vn,tier:g('tier')};
    if(U.mspEd==='new')mspList().unshift(Object.assign({id:'m'+Date.now()},rec));else Object.assign(mspList().find(x=>x.id===U.mspEd),rec);
    U.mspEd=null;U.mspErr='';save();render()}});
 
@@ -2197,6 +2296,7 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!f)re
   else if(f==='mgx'){S.mgrX=S.mgrX||{};const k=el.dataset.k;S.mgrX[k]=S.mgrX[k]||{};S.mgrX[k][el.dataset.i]=el.checked?1:0;save()}
   else if(f==='mspx'){const m=mspList().find(x=>x.id===el.dataset.id);if(m){const k=el.dataset.k;m[k]=['spend','vendors'].includes(k)?Math.max(0,parseFloat(el.value)||0):el.value;if(k==='vendors'&&m.vendors<1)m.vendors=1;save()}}
   else if(f==='mspq'){U.mspQ=el.value}
+  else if(f==='vmq'){U.vmQ=el.value}
   else if(f==='pdc'){const c=pdCfg(),k=el.dataset.k;if(el.type==='checkbox')c[k]=el.checked;else if(k==='key'){if(el.value)c.key='set'}else if(el.type==='number')c[k]=Math.max(0,parseFloat(el.value)||0);else c[k]=el.value;save()}
   else if(f==='gsaq2'){U.gsaQ2=el.value;U.gsaN=30}else if(f==='gsast'){U.gsaSt=el.value;U.gsaN=30}else if(f==='gsam'){U.gsaMi=+el.value}
   else if(f==='pdtl'){pdA()[el.dataset.k].loc=el.value;save()}
@@ -2224,6 +2324,182 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!f)re
 document.addEventListener('focusin',e=>{if(e.target.dataset&&e.target.dataset.f==='mtn')e.target.select()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(U.vmDr!=null||U.mlDr)){U.vmDr=null;U.mlDr=null;render()}});
 window.addEventListener('hashchange',()=>{U.vmDr=null;U.mlDr=null;if(location.hash!=='#users'){U.usEd=null;U.usDraft=null;U.usErr=null}});
+/* ===== SOW 5.1 / 5.2 fields: placements, timesheet, permanent placements, payroll, ADP ===== */
+const whoAmI=()=>role().label||'User';
+const addMon=(d,n)=>{const y=+d.slice(0,4),m=+d.slice(5,7)-1+n,day=+d.slice(8,10),Y=y+Math.floor(m/12),M=((m%12)+12)%12,last=new Date(Date.UTC(Y,M+1,0)).getUTCDate();return Y+'-'+String(M+1).padStart(2,'0')+'-'+String(Math.min(day,last)).padStart(2,'0')};
+/* keep what was typed in the placement form when a bonus or expense is added */
+const cfSnap=()=>{const o={};document.querySelectorAll('#candf [id^="cf-"]').forEach(el=>{o[el.id]=el.type==='checkbox'?el.checked:el.value});return o};
+const cfRestore=o=>{Object.entries(o||{}).forEach(([k,v])=>{const el=document.getElementById(k);if(!el)return;if(el.type==='checkbox')el.checked=v;else el.value=v})};
+const keepCF=fn=>{const o=cfSnap();fn();render();cfRestore(o)};
+
+const BONUS_T=[['Sign-on','Sign-on bonus · one-time'],['Referral','Referral bonus · one-time'],['Completion','Completion bonus · one-time'],['Monthly','Monthly bonus'],['Quarterly','Quarterly bonus']];
+const EXP_T=['Travel','Mileage','Lodging','Meals','Licences & certifications','Equipment','Other'];
+const bonusOf=n=>((S.bonus||{})[n])||[];
+const expOf=n=>((S.exps||{})[n])||[];
+const RATE_F=[['bST','Bill · regular'],['bOT','Bill · overtime'],['bHol','Bill · holiday'],['bOn','Bill · on-call'],['bCb','Bill · call-back'],['pST','Pay · regular'],['pOT','Pay · overtime'],['pHol','Pay · holiday'],['pOn','Pay · on-call'],['pCb','Pay · call-back'],['stip','Stipend']];
+
+/* bonuses and approved expenses paid in the week ending wk (Mon–Sun) */
+function extrasFor(n,wk){const from=addD(wk,-6),out=[];
+  bonusOf(n).forEach(b=>{if(['Monthly','Quarterly'].includes(b.type)){const step=b.type==='Monthly'?1:3;for(let d=b.pay,i=0;i<240&&d<=wk;i++,d=addMon(b.pay,step*i)){if(d>=from&&d>=b.start&&(!b.end||d<=b.end))out.push({k:'bon',l:b.type+' bonus',amt:b.amt})}}
+    else if(b.pay>=from&&b.pay<=wk)out.push({k:'bon',l:b.type+' bonus',amt:b.amt})});
+  expOf(n).forEach(x=>{if(x.st==='Approved'&&x.at>=from&&x.at<=wk)out.push({k:'exp',l:'Expense refund · '+x.type,amt:x.amt,bill:x.bill})});return out}
+
+/* ---------- Placements form ---------- */
+const _candForm=candForm;
+candForm=function(){let h=_candForm();const pm=PM(),isNew=U.plEdit==='new',c=isNew?(U.plDraft||{}):(U.plDraft||C[U.plEdit]);if(!c)return h;
+  const X=U.plX||{},city=X.city!=null?X.city:(c.city||''),sp=X.sp!=null?X.sp:(c.sp||''),cyc=X.cycle||(c.weekly?'weekly':'biweekly'),e=U.plErr||{};
+  const sps=[...new Set(Object.keys(scPeople()).concat(sp?[sp]:[]))].sort();
+  const opt=(o,v)=>o.map(([k,l])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(l)}</option>`).join('');
+  h=h.replace('CTOC · Corp-to-Corp','C2C · Corp-to-Corp').replace('<span>Job title / dept</span>','<span>Job title</span>');
+  h=h.replace(`<label class="fld"><span>Workers' comp code`,`<label class="fld"><span>Work city<b class="req" aria-label="required"> *</b></span><input class="in" id="cf-city" value="${esc(city)}" placeholder="e.g. Houston">${e.city?`<span class="err">${e.city}</span>`:''}</label><label class="fld"><span>Workers' comp code`);
+  h=h.replace(/<label class="chk" style="align-self:end"><input type="checkbox" id="cf-weekly"[^>]*>Paid weekly \(not bi-weekly\)<\/label>/,
+    `<label class="fld"><span>Payroll cycle</span><select class="in" id="cf-cycle">${opt([['weekly','Weekly (Mon – Sun)'],['biweekly','Bi-weekly (two weeks, Mon – Sun)']],cyc)}</select></label><input type="checkbox" id="cf-weekly" hidden ${cyc==='weekly'?'checked':''}>`);
+  {const i=h.indexOf('<h3>People on this placement</h3>');if(i>0){const rest=h.slice(i).replace(/\r?\n   <\/div><\/div>/,`<label class="fld"><span>Sales person</span><select class="in" id="cf-sp">${opt([['','Not assigned']].concat(sps.map(x=>[x,x])),sp)}</select></label>\n   </div></div>`);h=h.slice(0,i)+rest}}
+  h=h.replace(/In the real system a rate change would ask “from which date\?” so past weeks keep their old rates\./,'Changing a bill or pay rate asks for the date it starts from.');
+  let extra='';
+  if(!isNew&&(pm.bill||pm.pay)){const eff=X.eff||ASOF,H=((S.rateHist||{})[c.name]||[]).slice().reverse();
+    extra+=`<div class="fsec"><h3>Rate change</h3><div class="formgrid"><label class="fld"><span>New rates start from</span><input class="in" id="cf-eff" type="date" value="${esc(eff)}"></label></div>
+      <div class="sm-t" style="margin-top:6px">Only used if you change a bill or pay rate above. Days before this date keep the old rate; a mid-week date splits the week. A future date applies by itself on that day. A date in a period already invoiced or paid adds an adjustment line to the next invoice and payroll.</div>
+      <h4 style="margin:12px 0 6px;font-size:14px">Rate history</h4>${H.length?`<div class="tbl"><table><thead><tr><th>Rate</th><th class="n">Old</th><th class="n">New</th><th>Effective</th><th>Changed by</th><th></th></tr></thead><tbody>${H.map(r=>`<tr><td>${esc(r.f)}</td><td class="n">${$m(r.old)}</td><td class="n"><b>${$m(r.nw)}</b></td><td>${fd(r.eff)}</td><td>${esc(r.by)}<div class="sm-t">${fd(r.at)}</div></td><td>${r.eff>r.at?pill('Future','info'):r.eff<r.at?pill('Back-dated · adjustment','warn'):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sm-t">No rate changes yet.</div>'}</div>`}
+  if(isNew)extra+=`<div class="note">Save the candidate first, then open it again to add bonuses and expenses.</div>`;
+  else{const B=bonusOf(c.name),Ex=expOf(c.name),ok=pm.editPay||pm.editCands,ap=pm.editPay||['admin','finance'].includes(role().kind),be=U.bxErr||'',ee=U.exErr||'';
+    const bt=b=>['Monthly','Quarterly'].includes(b.type)?`${b.type==='Monthly'?'Every month':'Every 3 months'} from ${fd(b.pay)}`:'One-time · paid '+fd(b.pay);
+    extra+=`<div class="fsec"><h3>Candidate bonus</h3>
+      ${B.length?`<div class="tbl"><table><thead><tr><th>Type</th><th class="n">Amount</th><th>Start</th><th>End</th><th>Pay date</th><th></th></tr></thead><tbody>${B.map(b=>`<tr><td>${esc(b.type)} bonus<div class="sm-t">${bt(b)}</div></td><td class="n">${$m(b.amt)}</td><td>${fd(b.start)}</td><td>${b.end?fd(b.end):'<span class="mut">No end</span>'}</td><td>${fd(b.pay)}</td><td>${ok?`<button class="btn sm" type="button" data-act="bx-del" data-v="${esc(b.id)}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sm-t">No bonuses yet.</div>'}
+      ${ok?`<div class="formgrid" style="margin-top:10px"><label class="fld"><span>Bonus type</span><select class="in" id="bx-type">${opt(BONUS_T,'Sign-on')}</select></label><label class="fld"><span>Amount ($)</span><input class="in" id="bx-amt" inputmode="decimal" placeholder="0.00"></label><label class="fld"><span>Start date</span><input class="in" id="bx-start" type="date" value="${esc(ASOF)}"></label><label class="fld"><span>End date (optional)</span><input class="in" id="bx-end" type="date"></label><label class="fld"><span>Pay date</span><input class="in" id="bx-pay" type="date" value="${esc(ASOF)}"></label></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-act="bx-add">+ Add bonus</button>${be?`<span class="err">${esc(be)}</span>`:''}</div>
+        <div class="sm-t" style="margin-top:6px">Paid through payroll and shown in pay history. Monthly and quarterly bonuses repeat from the pay date until the end date.</div>`:''}</div>
+    <div class="fsec"><h3>Candidate expenses</h3>
+      ${Ex.length?`<div class="tbl"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th>Billable</th><th>Notes · receipt</th><th>Status</th><th></th></tr></thead><tbody>${Ex.map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(x.type)}</td><td class="n">${$m(x.amt)}</td><td>${x.bill?pill('Billable','info'):pill('Non-billable')}</td><td>${esc(x.notes||'')}${x.rc?`<div class="sm-t">📎 ${esc(x.rc)}</div>`:'<div class="sm-t">No receipt</div>'}</td><td>${x.st==='Approved'?pill('Approved','good'):x.st==='Rejected'?pill('Rejected','bad'):pill('Pending','warn')}${x.by?`<div class="sm-t">${esc(x.by)} · ${fd(x.at)}</div>`:''}</td>
+        <td style="white-space:nowrap">${ap&&x.st==='Pending'?`<button class="btn sm" type="button" data-act="ex-st" data-v="${esc(x.id)}" data-s="Approved">Approve</button> <button class="btn sm" type="button" data-act="ex-st" data-v="${esc(x.id)}" data-s="Rejected">Reject</button> `:''}${ok&&x.st!=='Approved'?`<button class="btn sm" type="button" data-act="ex-del" data-v="${esc(x.id)}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="sm-t">No expenses yet.</div>'}
+      ${ok?`<div class="formgrid" style="margin-top:10px"><label class="fld"><span>Date</span><input class="in" id="ex-date" type="date" value="${esc(ASOF)}"></label><label class="fld"><span>Type</span><select class="in" id="ex-type">${opt(EXP_T.map(x=>[x,x]),'Travel')}</select></label><label class="fld"><span>Amount ($)</span><input class="in" id="ex-amt" inputmode="decimal" placeholder="0.00"></label><label class="fld"><span>Billable to client?</span><select class="in" id="ex-bill">${opt([['1','Billable · added to the client invoice'],['0','Non-billable · company cost']],'1')}</select></label><label class="fld"><span>Notes</span><input class="in" id="ex-notes" placeholder="e.g. Flight to Denver"></label><label class="fld"><span>Receipt</span><input class="in" id="ex-rc" type="file" accept="image/*,.pdf"></label></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-act="ex-add">+ Add expense</button>${ee?`<span class="err">${esc(ee)}</span>`:''}</div>
+        <div class="sm-t" style="margin-top:6px">Entered for the candidate. Approved expenses are paid back through payroll and appear in the ADP export. Non-billable expenses are a company cost and are taken off before commission.</div>`:''}</div>`}
+  return h.replace('<div class="row"><button class="btn pri" type="submit">',extra+'<div class="row"><button class="btn pri" type="submit">')};
+const _saveCand=saveCand;
+saveCand=function(){const g=id=>document.getElementById('cf-'+id),isNew=U.plEdit==='new';
+  const X={city:g('city')?g('city').value.trim():'',sp:g('sp')?g('sp').value:'',cycle:g('cycle')?g('cycle').value:'biweekly',eff:g('eff')?g('eff').value:ASOF};
+  if(g('weekly'))g('weekly').checked=X.cycle==='weekly';
+  const name=isNew?(g('name')?g('name').value.trim().replace(/\s+/g,' '):''):U.plEdit,old=isNew?null:Object.assign({},C[U.plEdit]);
+  U.plX=X;
+  _saveCand();
+  if(U.plEdit){if(!X.city){U.plErr=Object.assign({},U.plErr||{},{city:'Enter the work city'});render()}return}
+  if(!X.city){/* everything else was valid and is saved: reopen it to ask for the city */U.plEdit=name;U.plDraft=null;U.plErr={city:'Enter the work city'};render();return}
+  const o=S.cands.find(x=>x.name===name);if(!o)return;o.city=X.city;o.sp=X.sp;
+  if(old){const ch=RATE_F.filter(([k])=>(+old[k]||0)!==(+o[k]||0));if(ch.length){const H=S.rateHist=S.rateHist||{};(H[name]=H[name]||[]).push(...ch.map(([k,l])=>({f:l,old:+old[k]||0,nw:+o[k]||0,eff:X.eff||ASOF,by:whoAmI(),at:ASOF})))}}
+  U.plX=null;save();reC();render()};
+/* if city was missing but everything else was valid, the original save already stored the candidate: undo that by re-opening it */
+['pl-cancel','pl-edit','pl-new','pl-open'].forEach(k=>{const f=ACT[k];if(f)ACT[k]=(...a)=>{U.plX=null;U.bxErr='';U.exErr='';return f(...a)}});
+Object.assign(ACT,{
+ 'bx-add':()=>{const n=U.plEdit,v=id=>(document.getElementById(id)||{}).value||'',amt=parseFloat(v('bx-amt')),b={id:'b'+Date.now(),type:v('bx-type'),amt,start:v('bx-start'),end:v('bx-end'),pay:v('bx-pay')};
+   U.bxErr=!(amt>0)?'Enter the bonus amount':!b.start?'Enter the start date':!b.pay?'Enter the pay date':b.end&&b.end<b.start?'End date is before the start date':'';
+   keepCF(()=>{if(U.bxErr)return;S.bonus=S.bonus||{};(S.bonus[n]=S.bonus[n]||[]).push(b);save()})},
+ 'bx-del':d=>keepCF(()=>{const n=U.plEdit;S.bonus[n]=bonusOf(n).filter(b=>b.id!==d.v);save()}),
+ 'ex-add':()=>{const n=U.plEdit,v=id=>(document.getElementById(id)||{}).value||'',amt=parseFloat(v('ex-amt')),f=document.getElementById('ex-rc'),rc=f&&f.files&&f.files[0]?f.files[0].name:'';
+   const x={id:'e'+Date.now(),date:v('ex-date'),type:v('ex-type'),amt,bill:v('ex-bill')==='1',notes:v('ex-notes').trim(),rc,st:'Pending',by:'',at:''};
+   U.exErr=!x.date?'Enter the date':!(amt>0)?'Enter the amount':'';
+   keepCF(()=>{if(U.exErr)return;S.exps=S.exps||{};(S.exps[n]=S.exps[n]||[]).push(x);save()})},
+ 'ex-st':d=>keepCF(()=>{const x=expOf(U.plEdit).find(y=>y.id===d.v);if(x){x.st=d.s;x.by=whoAmI();x.at=ASOF;save()}}),
+ 'ex-del':d=>keepCF(()=>{const n=U.plEdit;S.exps[n]=expOf(n).filter(x=>x.id!==d.v);save()})});
+
+/* ---------- Timesheet: billable hour types + rule warnings ---------- */
+const HR_T=[['reg','Regular'],['ot','Overtime'],['dt','Double time'],['hol','Holiday'],['on','On-call'],['cb','Call-back'],['pto','PTO'],['ori','Orientation'],['trn','Training']];
+const hrBill=()=>S.hrBill||(S.hrBill={reg:1,ot:1,dt:1,hol:1,on:1,cb:1,pto:0,ori:0,trn:0});
+const _monthly=V.monthly;
+V.monthly=()=>{let h=_monthly();const c=C[U.mtN];if(!c)return h;const B=hrBill(),ed=canEdit()&&PM().editHours;
+  const lab={'Hours worked':'reg','Holiday':'hol','On-call':'on','Call-back':'cb','PTO':'pto','Orientation':'ori','Training':'trn','Overtime':'ot','Double time':'dt'};
+  h=h.replace(/<th class="n">(Overtime|Double time|Holiday|On-call|Call-back|PTO|Orientation|Training)<\/th>/g,(m,l)=>B[lab[l]]?m:`<th class="n">${l}<div class="sm-t" style="font-weight:400">non-billable</div></th>`);
+  /* warnings where hours go past the state overtime / double-time limits */
+  const st=U.mtSt||c.state,R=RULES[st],mon=U.mtM,first=mon+'-01',last=eomA(first),W=[];
+  for(let we=addD(first,(7-dow(first))%7);addD(we,-6)<=last;we=addD(we,7)){const sp=splitWeek(c.name,we,st);let wk=0;
+    sp.forEach((x,i)=>{wk+=x.h;if(x.d<first||x.d>last)return;const ex=(S.dx||{})[c.name+'|'+x.d]||{},tot=x.h+['hol','on','cb','pto','ori','trn'].reduce((a,q)=>a+(ex[q]||0),0);
+      if(tot>24)W.push([x.d,'bad',`${$n(tot)} hours entered in one day (more than 24)`]);
+      if(x.x>0)W.push([x.d,'bad',`${$n(x.h)} hrs: ${$n(x.x)} hrs of double time under the ${R?stName(st):'federal'} rule${R&&R.dt?' (over '+R.dt+' hrs a day)':''}`]);
+      else if(x.o>0&&R&&R.d&&x.h>R.d)W.push([x.d,'warn',`${$n(x.h)} hrs: over the ${stName(st)} daily overtime limit of ${R.d} hrs (${$n(x.o)} hrs overtime)`]);
+      if(R&&R.s7&&i===6&&sp.every(y=>y.h>0))W.push([x.d,'warn','7th day worked in a row: overtime / double time applies']);});
+    if(wk>((R&&R.wk)||OTF().wk||40))W.push([we,'warn',`Week ending ${fds(we)}: ${$n(wk)} hrs, over the ${(R&&R.wk)||OTF().wk||40}-hour weekly limit`])}
+  const warn=`<section class="card pad"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="font-size:15px">Hour checks · ${esc(R?stName(st)+' rule':'federal rule')}</h3><span class="sm-t">${W.length?W.length+' warning'+(W.length===1?'':'s'):'No problems found'}</span></div>
+    ${W.length?`<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${W.slice(0,12).map(([d,k,t])=>`<div>${pill(k==='bad'?'Check':'Overtime',k)} <b>${DOW[dow(d)]} ${fds(d)}</b> · ${esc(t)}</div>`).join('')}${W.length>12?`<div class="sm-t">and ${W.length-12} more</div>`:''}</div>`:'<div class="sm-t" style="margin-top:4px">Every day is within the overtime and double-time limits for this state.</div>'}</section>`;
+  const bill=`<section class="card pad"><h3 style="font-size:15px">Hour types · billable to the client</h3><div class="row" style="gap:14px;flex-wrap:wrap;margin-top:8px">${HR_T.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="hrbill" data-k="${k}" ${B[k]?'checked':''} ${ed?'':'disabled'}> ${l}</label>`).join('')}</div>
+    <div class="sm-t" style="margin-top:6px">Non-billable hours (such as orientation and training) are paid to the candidate but not invoiced, and are left out of commission.</div></section>`;
+  const i=h.indexOf('</section>');return i<0?h:h.slice(0,i+10)+warn+bill+h.slice(i+10)};
+V.timesheets=V.monthly;
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.f==='hrbill'){hrBill()[el.dataset.k]=el.checked?1:0;save();render()}});
+
+/* ---------- Permanent placements: add / edit ---------- */
+Object.entries(S.fteEd||{}).forEach(([n,o])=>{const f=D.fte.find(x=>x.name===n);if(f)Object.assign(f,o)});
+(S.fteX||[]).forEach(o=>{if(!D.fte.find(x=>x.name===o.name))D.fte.push(Object.assign({},o))});
+const _fte=V.fte;
+V.fte=()=>{let h=_fte();const pm=PM(),ed=pm.editPay||pm.editCands;
+  if(ed)h=h.replace('<label class="fld" style="min-width:240px"><span>Find a hire</span>','<button class="btn pri" data-act="fx-new" style="align-self:flex-end">+ Add permanent placement</button><label class="fld" style="min-width:240px"><span>Find a hire</span>');
+  h=h.replace(/(<th>Due<\/th>)/,'<th>Invoice</th>$1').replace(/(<th>Recruiter<\/th>)/,'<th>Paid date</th>$1');
+  /* add invoice and paid-date cells to each row */
+  h=h.replace(/(<tr class="click[^"]*" data-act="fte-view" data-n="([^"]*)">(?:(?!<\/tr>)[\s\S])*?<td class="n"><b>[^<]*<\/b><\/td>)(<td>)/g,(m,a,n,b)=>{const f=D.fte.find(x=>esc(x.name)===n);return a+`<td>${f&&f.invNo?esc(f.invNo):'<span class="mut">—</span>'}<div class="sm-t">${f&&f.inv?fd(f.inv):''}</div></td>`+b});
+  h=h.replace(/(data-act="fte-view" data-n="([^"]*)">(?:(?!<\/tr>)[\s\S])*?)(<td>[^<]*<\/td>\s*<td><div style="display:flex;gap:6px">)/g,(m,a,n,b)=>{const p=S.fte[(D.fte.find(x=>esc(x.name)===n)||{}).name];return a+`<td>${p&&p.date?fd(p.date):'<span class="mut">—</span>'}</td>`+b});
+  h=h.replace(/<td colspan="10" class="empty">/,'<td colspan="12" class="empty">').replace(/<td colspan="5"><\/td><\/tr><\/tfoot>/,'<td colspan="7"></td></tr></tfoot>');
+  if(ed)h=h.replace(/<button class="btn sm pri" data-act="fte-view" data-n="([^"]*)">View<\/button>/g,'<button class="btn sm pri" data-act="fte-view" data-n="$1">View</button><button class="btn sm" data-act="fx-edit" data-n="$1">Edit</button>');
+  if(U.fxEd){const isNew=U.fxEd==='new',f=U.fxD||(isNew?{name:'',client:'',title:'',rec:'',start:ASOF,salary:'',pct:0.2,amount:'',invNo:'',inv:'',due:'',left:false,leftD:''}:Object.assign({},D.fte.find(x=>x.name===U.fxEd)||{},{paidD:(S.fte[U.fxEd]||{}).date||'',paidA:(S.fte[U.fxEd]||{}).amt||''})),e=U.fxErr||{};
+    const er=k=>e[k]?`<span class="err">${esc(e[k])}</span>`:'',RQ='<b class="req" aria-label="required"> *</b>';
+    const inp=(k,l,v,x='')=>`<label class="fld"><span>${l}</span><input class="in" id="fx-${k}" value="${esc(v??'')}" ${x}>${er(k)}</label>`;
+    const cls=[...new Set(ALLCL().map(c=>c.name).concat(f.client?[f.client]:[]))].sort();
+    const recs=[...new Set(PEOPLE.concat(D.fte.map(x=>x.rec)).concat(f.rec?[f.rec]:[]))].filter(Boolean).sort();
+    const gEnd=f.start?addD(f.start,60):'',gl=gEnd?dd(gEnd,ASOF):null,fee=(+f.salary||0)*(+f.pct||0);
+    h+=drawer(isNew?'Add permanent placement':'Edit · '+f.name,'Fields marked <b class="req">*</b> are required.',`<form id="fxf" novalidate><div style="display:flex;flex-direction:column;gap:14px">
+      <section class="card csec"><h3>Hire</h3><div class="formgrid">${inp('name','Candidate'+RQ,f.name,isNew?'autocomplete="off"':'readonly')}
+        <label class="fld"><span>Client${RQ}</span><select class="in" id="fx-client"><option value="">Choose a client</option>${cls.map(x=>`<option ${x===f.client?'selected':''}>${esc(x)}</option>`).join('')}</select>${er('client')}</label>
+        ${inp('title','Job title',f.title)}<label class="fld"><span>Recruiter</span><select class="in" id="fx-rec"><option value="">Not assigned</option>${recs.map(x=>`<option ${x===f.rec?'selected':''}>${esc(x)}</option>`).join('')}</select></label>${inp('start','Start date'+RQ,f.start,'type="date"')}</div></section>
+      <section class="card csec"><h3>Placement fee</h3><div class="formgrid">${inp('salary','Annual salary ($)'+RQ,f.salary,'inputmode="decimal"')}${inp('pct','Fee %'+RQ,f.pct!==''&&f.pct!=null?+(f.pct*100).toFixed(4):'','inputmode="decimal"')}${inp('amount','Fee amount ($)',f.amount,'inputmode="decimal" placeholder="Blank = salary × fee %"')}</div>
+        <div class="sm-t" style="margin-top:6px">Salary × fee % = ${$m(fee)}${f.msp?', less the MSP fee':''}. Leave the fee amount blank to use it.</div></section>
+      <section class="card csec"><h3>Invoice &amp; payment</h3><div class="formgrid">${inp('invNo','Invoice #',f.invNo)}${inp('inv','Invoice date',f.inv,'type="date"')}${inp('due','Due date',f.due,'type="date" title="Blank = invoice date + 90 days"')}${inp('paidD','Paid date',f.paidD,'type="date"')}${inp('paidA','Amount paid ($)',f.paidA,'inputmode="decimal" placeholder="Blank = full fee"')}</div>
+        <div class="sm-t" style="margin-top:6px">Due date blank = invoice date + 90 days. Enter a paid date when the client pays.</div></section>
+      <section class="card csec"><h3>60-day guarantee</h3><div class="sm-t">${gEnd?`Ends ${fd(gEnd)} · ${gl>=0?gl+' days left':'ended '+(-gl)+' days ago'}`:'Set the start date to work it out.'}</div>
+        <div class="formgrid" style="margin-top:8px"><label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="fx-left" ${f.left?'checked':''}> <span>Hire left within the guarantee</span></label>${inp('leftD','Date they left',f.leftD,'type="date"')}</div>${er('leftD')}</section>
+      ${Object.keys(e).length?'<div class="banner warn">Fix the fields marked in red.</div>':''}
+      <div class="row"><button class="btn pri" type="button" data-act="fx-save">${isNew?'Add placement':'Save changes'}</button><button class="btn" type="button" data-act="fx-close">Cancel</button></div></div></form>`,'fx-close')}
+  return h};
+Object.assign(ACT,{'fx-new':()=>{U.fxEd='new';U.fxD=null;U.fxErr=null;render()},'fx-edit':d=>{U.fxEd=d.n;U.fxD=null;U.fxErr=null;U.fteDr=false;render()},'fx-close':()=>{U.fxEd=null;U.fxD=null;U.fxErr=null;render()},
+ 'fx-save':()=>{const v=k=>{const el=document.getElementById('fx-'+k);return el?(el.type==='checkbox'?el.checked:el.value.trim()):''},isNew=U.fxEd==='new',e={};
+   const d={name:isNew?v('name').replace(/\s+/g,' '):U.fxEd,client:v('client'),title:v('title'),rec:v('rec'),start:v('start'),salary:v('salary'),pct:v('pct')===''?'':parseFloat(v('pct'))/100,amount:v('amount'),invNo:v('invNo'),inv:v('inv'),due:v('due'),paidD:v('paidD'),paidA:v('paidA'),left:v('left'),leftD:v('leftD')};
+   if(!d.name)e.name='Enter the candidate';else if(isNew&&D.fte.some(x=>x.name.toLowerCase()===d.name.toLowerCase()))e.name='Already added';
+   if(!d.client)e.client='Choose a client';if(!d.start)e.start='Enter the start date';
+   const sal=parseFloat(d.salary);if(!(sal>0))e.salary='Enter the annual salary';if(!(d.pct>=0&&d.pct<1))e.pct='Enter a fee % under 100';
+   const amt=d.amount===''?null:parseFloat(d.amount);if(amt!=null&&!(amt>=0))e.amount='Enter a number';
+   if(d.inv&&d.due&&d.due<d.inv)e.due='Due date is before the invoice date';if(d.left&&!d.leftD)e.leftD='Enter the date they left';
+   const pa=d.paidA===''?null:parseFloat(d.paidA);if(pa!=null&&!(pa>=0))e.paidA='Enter a number';if(pa!=null&&!d.paidD)e.paidD='Enter the paid date';
+   if(Object.keys(e).length){U.fxErr=e;U.fxD=d;render();return}
+   const old=D.fte.find(x=>x.name===d.name),msp=old?old.msp||0:(client(d.client).msp||0),gross=sal*d.pct;
+   const o={name:d.name,client:d.client,title:d.title,rec:d.rec,start:d.start,salary:sal,pct:d.pct,msp,amount:amt!=null?amt:Math.round((gross-gross*msp)*100)/100,invNo:d.invNo,inv:d.inv||d.start,due:d.due||addD(d.inv||d.start,90),left:!!d.left,leftD:d.left?d.leftD:''};
+   if(old){Object.assign(old,o);S.fteEd=S.fteEd||{};S.fteEd[o.name]=o;const xi=(S.fteX||[]).findIndex(x=>x.name===o.name);if(xi>=0)S.fteX[xi]=o}else{D.fte.push(Object.assign({paid:0},o));S.fteX=(S.fteX||[]).concat([o])}
+   if(d.paidD)S.fte[o.name]={date:d.paidD,amt:pa!=null?pa:o.amount};else delete S.fte[o.name];
+   U.fxEd=null;U.fxD=null;U.fxErr=null;save();render()}});
+/* guarantee column: show when the hire left within the guarantee */
+const _fte2=V.fte;V.fte=()=>_fte2().replace(/(data-act="fte-view" data-n="([^"]*)">(?:(?!<\/tr>)[\s\S])*?)<td>(<span class="pill warn">\d+ days left<\/span>|<span class="sm-t">Ended [^<]*<\/span>)<\/td>/g,(m,a,n,g)=>{const f=D.fte.find(x=>esc(x.name)===n);return f&&f.left?a+`<td>${pill('Left '+fds(f.leftD)+' · within guarantee','bad')}</td>`:m});
+
+/* ---------- Payroll: bonus and expense refunds ---------- */
+const _payCalc=payCalc;
+payCalc=function(n){let h=_payCalc(n);const ws=[...new Set(eyeLines(n).filter(l=>!U.payEyeW||l.wk===U.payEyeW).map(l=>l.wk))].sort();const X=ws.flatMap(w=>extrasFor(n,w).map(x=>Object.assign({w},x)));
+  const box=`<section class="card csec"><h3>Bonus &amp; expense refunds</h3>${X.length?`<div class="math">${X.map(x=>`<div><span>${esc(x.l)}<span class="sm-t" style="margin-left:6px">week ending ${fds(x.w)}</span></span><span>${$m(x.amt)}</span></div>`).join('')}<div class="tot good"><span><b>Added to gross pay</b></span><span><b>${$m(sum(X,x=>x.amt))}</b></span></div></div>`:'<div class="sm-t">No bonus or approved expense in this period. Add them on the placement.</div>'}</section>`;
+  return h.replace(/(<div class="sm-t" style="margin-bottom:10px">[\s\S]*?<\/div>)/,m=>m+box)};
+const _payroll3=V.payroll;
+V.payroll=()=>{let h=_payroll3();if(U.payN||(U.payV&&U.payV!=='pd'))return h;const ls=L.filter(l=>l.pd===U.payDate),seen=new Set(),X=[];
+  ls.forEach(l=>{const k=l.name+'|'+l.wk;if(seen.has(k))return;seen.add(k);extrasFor(l.name,l.wk).forEach(x=>X.push(Object.assign({n:l.name,w:l.wk},x)))});
+  if(!X.length)return h;
+  const card=`<section class="card"><div class="pad"><h3 style="font-size:15px">Bonus &amp; expense refunds in this pay run</h3><div class="sm-t">Paid with the hours below and included in the ADP export.</div></div><div class="tbl"><table><thead><tr><th>Placement</th><th>Item</th><th>Week ending</th><th class="n">Amount</th></tr></thead><tbody>${X.map(x=>`<tr><td class="nm">${esc(x.n)}</td><td>${esc(x.l)}</td><td>${fds(x.w)}</td><td class="n">${$m(x.amt)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="n">${$m(sum(X,x=>x.amt))}</td></tr></tfoot></table></div></section>`;
+  const i=h.indexOf('<div class="dr-bg"');return i<0?h+card:h.slice(0,i)+card+h.slice(i)};
+
+/* ---------- ADP export: bonus and expense codes ---------- */
+const adpX=(x,d)=>{let bon=0,exp=0;x.wk.forEach(w=>extrasFor(x.c.name,w).forEach(y=>{if(y.k==='bon')bon+=y.amt;else exp+=y.amt}));return {bon,exp}};
+const _adpCSV=adpCSV;
+adpCSV=function(d,fmt){const out=_adpCSV(d,fmt),rs=adpRows(d).filter(x=>x.ok);
+  if(fmt==='run'){out[0]=out[0].concat(['Bonus Amount','Expense Reimbursement']);rs.forEach((x,i)=>{const e=adpX(x,d);out[i+1]=out[i+1].concat([r2(e.bon),r2(e.exp)])});return out}
+  const co=S.adpCo||'GTK',b=d.slice(5).replace('-','');rs.forEach(x=>{const e=adpX(x,d),base=[co,b,fileNo(x.c.name),x.c.name];
+    let at=out.length;for(let j=out.length-1;j>0;j--){if(out[j][3]===x.c.name){at=j+1;break}}
+    const add=[];if(e.bon)add.push(base.concat(['','','','','BON',r2(e.bon)]));if(e.exp)add.push(base.concat(['','','','','EXP',r2(e.exp)]));out.splice(at,0,...add)});return out};
+const _adp=V.adp;
+V.adp=()=>{let h=_adp();const d=U.adpD;if(!d)return h;const rs=adpRows(d).filter(x=>x.ok);let bon=0,exp=0;rs.forEach(x=>{const e=adpX(x,d);bon+=e.bon;exp+=e.exp});
+  h=h.replace(/(<div class="grid">)/,m=>m+tile('Bonus',$m(bon),'earnings code BON')+tile('Expense refunds',$m(exp),'earnings code EXP'));
+  return h.replace('(HOL, ONC, CBK, DBL, PTO, PDM)','(HOL, ONC, CBK, DBL, PTO, PDM, BON, EXP)')};
+
 render();
 })();
 </script>
