@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mark" aria-hidden="true">SB</div><div><b>Billing Desk</b><small>Contract staffing · 2026</small></div></div>
+    <nav id="nav" aria-label="Main menu"></nav>
+  </aside>
+  <div class="mainwrap">
+    <header class="top">
+      <div class="who">
+        <label for="role">Viewing as</label>
+        <select id="role" class="in" style="width:auto;min-width:240px"></select>
+        <span class="pill info" id="scope"></span>
+      </div>
+      <div class="row"><span class="sm-t">Data as of <b>Nov 25, 2026</b> (today · last 12 months)</span><button class="btn sm" data-act="reset">Reset demo data</button></div>
+    </header>
+    <main id="view"></main>
+  </div>
+</div>
+<script>
+{{CORE}}</script>
+<script>
+{{EXTRA}}</script>
+</body>
+</html>
