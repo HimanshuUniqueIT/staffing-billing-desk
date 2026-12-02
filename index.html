@@ -1222,6 +1222,11 @@ seedHistory();save();render();
 .mtt .in.h{width:64px}
 .mtt .in.tvs{width:auto;min-width:64px}
 .mtt tr.trv td{background:var(--accent-soft)}
+.mtt td.c,.mtt th.c{text-align:center}
+.sw{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:10px;background:var(--line,#d1d5db);position:relative;cursor:pointer;vertical-align:middle;transition:background .15s;margin:0}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.sw:checked{background:var(--accent,#2563eb)}.sw:checked::after{left:16px}.sw:disabled{opacity:.55;cursor:default}
+.mtt tr.nb td:first-child{box-shadow:inset 3px 0 0 var(--warn,#d97706)}
 .mtt tr.wkh td{background:var(--panel);border-top:2px solid var(--line);padding-top:12px}
 .banner{border:1px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.5}
 .banner.warn{border-color:var(--warn);background:var(--warn-bg)}
@@ -1403,28 +1408,31 @@ V.monthly=()=>{
   const weeks=[];for(let we=addD(first,(7-dow(first))%7);addD(we,-6)<=last;we=addD(we,7))weeks.push(we);
   const tv=pdA()[c.name],g=tv?gsa(tv.loc):null,rate=g?g.lod+g.mie:0,TD=S.tday||{},DX=S.dx||{};
   const onA=d=>d>=c.start&&(!c.end||d<=c.end),pct=h=>pdPct(h);
-  const XK=[['hol','Holiday'],['on','On-call'],['cb','Call-back'],['pto','PTO'],['ori','Orientation'],['trn','Training']];
-  const z=()=>({h:0,r:0,o:0,x:0,hol:0,on:0,cb:0,pto:0,ori:0,trn:0,pd:0,tv:0});
+  const XK=[['hol','Holiday'],['on','On-call'],['cb','Call-back'],['pto','PTO']],DF=S.dflag||{},HB=S.hrBill||{};
+  /* day switches: orientation, training, travel day, billable to the client (orientation / training days start as non-billable) */
+  const flags=k=>{const f=DF[k]||{},ori=!!f.ori,trn=!!f.trn;return {ori,trn,bill:f.bill!=null?!!f.bill:!((ori&&!HB.ori)||(trn&&!HB.trn))}};
+  const swi=(k,q,on,lab,dis)=>ed&&!dis?`<input type="checkbox" class="sw" data-f="mtfl" data-k="${esc(k)}" data-q="${q}" ${on?'checked':''} aria-label="${lab}">`:(on?'Yes':'<span class="mut">No</span>');
+  const z=()=>({h:0,r:0,o:0,x:0,hol:0,on:0,cb:0,pto:0,pd:0,tv:0,ori:0,trn:0,nb:0});
   let body='',T=z(),F={o:0};
   const cellIn=(k,v,f,lab)=>ed?`<input class="in h" type="number" min="0" max="24" step="0.25" data-f="${f}" data-k="${esc(k)}" value="${v||''}" placeholder="0" aria-label="${lab}">`:$n(v);
   weeks.forEach(we=>{const sp=splitWeek(c.name,we,st),fed=splitWeek(c.name,we,'--');let W=z();
     const op=!!(U.mtOpen&&U.mtOpen[we]);
-    body+=`<tr class="wkh"><td colspan="${6+XK.length+(tv?1:0)}"><div class="row" style="justify-content:space-between;align-items:center"><b>Week ending ${fd(we)}</b><button class="btn sm ${op?'':'pri'}" data-act="mt-wvm" data-v="${we}">${op?'Hide VMS screenshot':'VMS screenshot for this week'}</button></div>${op?`<div style="max-width:760px">${vmPanel(c.client,we)}</div>`:''}</td></tr>`;
-    sp.forEach((x,i)=>{const k=c.name+'|'+x.d,ex=DX[k]||{},trav=!!TD[k],p=tv&&onA(x.d)?gsaDay(g,x.d)*(trav?pct(x.h):1):0;
-      const add=o=>{o.h+=x.h;o.r+=x.r;o.o+=x.o;o.x+=x.x;XK.forEach(([q])=>o[q]+=ex[q]||0);o.pd+=p;if(trav)o.tv++};
+    body+=`<tr class="wkh"><td colspan="${9+XK.length+(tv?1:0)}"><div class="row" style="justify-content:space-between;align-items:center"><b>Week ending ${fd(we)}</b><button class="btn sm ${op?'':'pri'}" data-act="mt-wvm" data-v="${we}">${op?'Hide VMS screenshot':'VMS screenshot for this week'}</button></div>${op?`<div style="max-width:760px">${vmPanel(c.client,we)}</div>`:''}</td></tr>`;
+    sp.forEach((x,i)=>{const k=c.name+'|'+x.d,ex=DX[k]||{},trav=!!TD[k],fl=flags(k),p=tv&&onA(x.d)?gsaDay(g,x.d)*(trav?pct(x.h):1):0;
+      const add=o=>{o.h+=x.h;o.r+=x.r;o.o+=x.o;o.x+=x.x;XK.forEach(([q])=>o[q]+=ex[q]||0);o.pd+=p;if(trav)o.tv++;if(fl.ori)o.ori++;if(fl.trn)o.trn++;if(!fl.bill)o.nb+=x.h};
       add(W);if(x.d<first||x.d>last)return;add(T);F.o+=fed[i].o;const w=dow(x.d),wkend=w===0||w===6;
-      body+=`<tr class="${trav?'trv':''}"><td class="${wkend?'we':''}">${DOW[w]} ${fds(x.d)}</td>
+      body+=`<tr class="${trav?'trv':''} ${fl.bill?'':'nb'}"><td class="${wkend?'we':''}">${DOW[w]} ${fds(x.d)}</td>
         <td class="n">${cellIn(k,x.h,'mtd','Hours worked on '+fd(x.d))}</td><td class="n">${$n(x.r)}</td><td class="n ${x.o?'ot':''}">${$n(x.o)}</td><td class="n ${x.x?'dt':''}">${$n(x.x)}</td>
         ${XK.map(([q,l])=>`<td class="n">${cellIn(k+'|'+q,ex[q],'mtx',l+' hours on '+fd(x.d))}</td>`).join('')}
-        <td>${ed&&onA(x.d)?`<select class="in tvs" data-f="mttv" data-k="${esc(k)}" aria-label="Travel day on ${fd(x.d)}"><option value="0" ${trav?'':'selected'}>No</option><option value="1" ${trav?'selected':''}>Yes</option></select>`:(trav?'Yes':'No')}</td>
+        <td class="c">${swi(k,'ori',fl.ori,'Orientation day on '+fd(x.d),!onA(x.d))}</td><td class="c">${swi(k,'trn',fl.trn,'Training day on '+fd(x.d),!onA(x.d))}</td><td class="c">${swi(k,'tv',trav,'Travel day on '+fd(x.d),!onA(x.d))}</td><td class="c">${swi(k,'bill',fl.bill,'Billable to client on '+fd(x.d),!onA(x.d))}</td>
         ${tv?`<td class="n">${p?$m(p):'—'}${trav?` <span class="sm-t">${pct(x.h)*100}%</span>`:''}</td>`:''}</tr>`});
-    body+=`<tr class="wsub"><td>Week ending ${fds(we)}${addD(we,-6)<first||we>last?' <span class="sm-t">(part in next/previous month)</span>':''}</td><td class="n">${$n(W.h)}</td><td class="n">${$n(W.r)}</td><td class="n">${$n(W.o)}</td><td class="n">${$n(W.x)}</td>${XK.map(([q])=>`<td class="n">${$n(W[q])}</td>`).join('')}<td>${W.tv?W.tv+' travel':''}</td>${tv?`<td class="n">${$m(W.pd)}</td>`:''}</tr>`});
+    body+=`<tr class="wsub"><td>Week ending ${fds(we)}${addD(we,-6)<first||we>last?' <span class="sm-t">(part in next/previous month)</span>':''}</td><td class="n">${$n(W.h)}</td><td class="n">${$n(W.r)}</td><td class="n">${$n(W.o)}</td><td class="n">${$n(W.x)}</td>${XK.map(([q])=>`<td class="n">${$n(W[q])}</td>`).join('')}<td class="c sm-t">${W.ori?W.ori+' days':''}</td><td class="c sm-t">${W.trn?W.trn+' days':''}</td><td class="c sm-t">${W.tv?W.tv+' travel':''}</td><td class="c sm-t">${W.nb?$n(W.nb)+' hrs not billed':'All billed'}</td>${tv?`<td class="n">${$m(W.pd)}</td>`:''}</tr>`});
   const otPay=T.o*c.pOT,dtPay=T.x*c.pST*2,oth=T.hol+T.on+T.cb+T.pto,months=[...new Set(WEEKS.filter(w=>w<=LAST_WK).map(w=>w.slice(0,7)))].reverse();
   const stOpts=[...new Set([c.state,'CA','AK','NV','CO','IL','TX','NY'].filter(Boolean))].map(s=>[s,s+' · '+stName(s)+(s===c.state?' (work state)':'')]);
-  return head('Timesheets','Hours for each day of the month. The system splits hours worked into regular, overtime and double time using the rule for the state where the person works. Holiday, on-call, call-back, PTO, orientation and training hours are entered in their own columns, and travel days are marked Yes or No.')+
+  return head('Timesheets','Hours for each day of the month. The system splits hours worked into regular, overtime and double time using the rule for the state where the person works. Holiday, on-call, call-back and PTO hours are entered in their own columns. Switch on Orientation, Training or Travel day for the days that apply, and switch off Billable to client for hours the client is not invoiced for.')+
   `<section class="card pad"><div class="row" style="align-items:flex-end">${fld('Worker',`<input class="in" type="search" list="mtn-list" data-f="mtn" value="${esc(U.mtN)}" placeholder="Search name or client" autocomplete="off" aria-label="Search worker"><datalist id="mtn-list">${ws.map(x=>`<option value="${esc(x.name)}" label="${esc(x.client+' · '+x.pt+(pdA()[x.name]?' · traveller':''))}"></option>`).join('')}</datalist>`,'flex:1 1 240px;max-width:340px')}${fld('Month',sel('mtm',months.map(m=>[m,monLabel(m)]),mon))}${fld('Overtime rule of state',sel('mtst',stOpts,st))}</div>
   ${tv?`<div class="banner" style="margin-top:8px"><b>Traveller · ${esc(g.city)} · ${$m(rate)}/day per diem.</b> Set <b>Travel day</b> to Yes on arrival and departure days. Per diem that day depends on hours worked: ${pdCfg().tiers.map((t,i,a)=>t[0]+(a[i+1]?'–'+(a[i+1][0]-0.01):'+')+' hrs '+t[1]+'%').join(' · ')} <span class="sm-t">(set on the Per diem page)</span>.</div>`:''}</section>
-<section class="card"><div class="tbl"><table class="mtt"><thead><tr><th>Day</th><th class="n">Hours worked</th><th class="n">Regular</th><th class="n">Overtime</th><th class="n">Double time</th>${XK.map(([,l])=>`<th class="n">${l}</th>`).join('')}<th>Travel day</th>${tv?'<th class="n">Per diem</th>':''}</tr></thead><tbody>${body}</tbody><tfoot><tr><td>Month total</td><td class="n">${$n(T.h)}</td><td class="n">${$n(T.r)}</td><td class="n">${$n(T.o)}</td><td class="n">${$n(T.x)}</td>${XK.map(([q])=>`<td class="n">${$n(T[q])}</td>`).join('')}<td>${T.tv?T.tv+' travel':''}</td>${tv?`<td class="n">${$m(T.pd)}</td>`:''}</tr></tfoot></table></div></section>
+<section class="card"><div class="tbl"><table class="mtt"><thead><tr><th>Day</th><th class="n">Hours worked</th><th class="n">Regular</th><th class="n">Overtime</th><th class="n">Double time</th>${XK.map(([,l])=>`<th class="n">${l}</th>`).join('')}<th class="c">Orientation</th><th class="c">Training</th><th class="c">Travel day</th><th class="c">Billable to client</th>${tv?'<th class="n">Per diem</th>':''}</tr></thead><tbody>${body}</tbody><tfoot><tr><td>Month total</td><td class="n">${$n(T.h)}</td><td class="n">${$n(T.r)}</td><td class="n">${$n(T.o)}</td><td class="n">${$n(T.x)}</td>${XK.map(([q])=>`<td class="n">${$n(T[q])}</td>`).join('')}<td class="c">${T.ori?T.ori+' days':''}</td><td class="c">${T.trn?T.trn+' days':''}</td><td class="c">${T.tv?T.tv+' travel':''}</td><td class="c">${T.nb?$n(T.nb)+' hrs not billed':'All billed'}</td>${tv?`<td class="n">${$m(T.pd)}</td>`:''}</tr></tfoot></table></div></section>
   <div class="sm-t">Daily hours worked start from the approved weekly sheet (spread over Mon–Fri). Type over any day to change it; overtime${tv?' and per diem are':' is'} worked out again at once.${tv?'':' Per diem shows for workers added on the Per diem page.'}</div>`};
 V.timesheets=V.monthly;
 Object.assign(ACT,{'mt-ex':()=>{const c=C[U.mtN],first=(U.mtM||'2026-06')+'-01';let mo=addD(first,(8-dow(first))%7);S.daily=S.daily||{};[10,10,10,10,0,0,0].forEach((h,i)=>{S.daily[c.name+'|'+addD(mo,i)]=h});save();render()},
@@ -2282,6 +2290,7 @@ Object.assign(ACT,{'acl-reset':()=>{delete S.acl;delete S.aclF;applyAcl();save()
 document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!f)return;let go=true;
   if(f==='mtn'){const v=el.value.trim(),hit=C[v]?v:(S.cands.find(c=>(c.name+' '+c.client).toLowerCase().includes(v.toLowerCase()))||{}).name;if(v&&hit){U.mtN=hit;U.mtSt=null}else{el.value=U.mtN;go=false}}else if(f==='mtm')U.mtM=el.value;else if(f==='mtst')U.mtSt=el.value;
   else if(f==='mtd'){S.daily=S.daily||{};const v=parseFloat(el.value);S.daily[el.dataset.k]=v>0?Math.min(24,v):0;save()}
+  else if(f==='mtfl'){const k=el.dataset.k,q=el.dataset.q;if(q==='tv'){S.tday=S.tday||{};if(el.checked)S.tday[k]=1;else delete S.tday[k]}else{S.dflag=S.dflag||{};const o=S.dflag[k]=S.dflag[k]||{};o[q]=el.checked?1:0;if(q!=='bill')delete o.bill}save()}
   else if(f==='mttv'){S.tday=S.tday||{};if(el.value==='1')S.tday[el.dataset.k]=1;else delete S.tday[el.dataset.k];save()}
   else if(f==='mtvw')U.mtVw=el.value;
   else if(f==='mtx'){S.dx=S.dx||{};const ks=el.dataset.k.split('|'),q=ks.pop(),k=ks.join('|'),v=parseFloat(el.value);S.dx[k]=S.dx[k]||{};if(v>0)S.dx[k][q]=Math.min(24,v);else delete S.dx[k][q];save()}
