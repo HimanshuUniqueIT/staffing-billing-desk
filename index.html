@@ -259,8 +259,13 @@ function calc(c,t){
   const rr=(n.st-(c.pST*(1+L)+c.stip))*(1-cl.scomm/100);
   return {bill,billST,pay,payST,stipAmt,gp,adj,gpm:billST?gp/billST*100:0,rr,spread:rr*(st-pto),msp:cl.msp,terms:cl.terms,n,L,hours:st+ot+hol+on+cb+dt};
 }
+/* bill & pay rate list: each row starts on its effective date; weeks are priced with the row in effect on the week-ending day */
+const RT_K=['bST','bOT','bHol','bOn','bCb','pST','pOT','pHol','pOn','pCb','stip'];
+function rateRows(c){const R=(S.rates||{})[c.name];if(R&&R.length)return R.slice().sort((a,b)=>a.eff<b.eff?-1:a.eff>b.eff?1:0);const o={id:'r0',eff:c.start,by:'Starting rate',at:c.start};RT_K.forEach(k=>o[k]=+c[k]||0);return [o]}
+function rowAt(c,d){const R=rateRows(c);let r=R[0];R.forEach(x=>{if(x.eff<=d)r=x});return r}
+function rAt(c,d){if(!c||!(S.rates||{})[c.name])return c;const r=rowAt(c,d),o=Object.assign({},c);RT_K.forEach(k=>o[k]=+r[k]||0);return o}
 function payDate(c,wk,terms){if(c.pt==='CTOC')return addD(eom1(wk),terms);if(c.weekly)return addD(wk,12);return D.cal[wk]||addD(wk,19)}
-function line(name,wk){const c=C[name],t=S.ts[name+'|'+wk];const r=calc(c,t);return {k:name+'|'+wk,name,wk,c,t,r,due:addD(wk,r.terms),pd:payDate(c,wk,r.terms)}}
+function line(name,wk){const c=rAt(C[name],wk),t=S.ts[name+'|'+wk];const r=calc(c,t);return {k:name+'|'+wk,name,wk,c,t,r,due:addD(wk,r.terms),pd:payDate(c,wk,r.terms)}}
 function allLines(){const out=[];for(const k in S.ts){const i=k.indexOf('|'),name=k.slice(0,i),wk=k.slice(i+1);if(!C[name])continue;const l=line(name,wk);if(l.r.hours>0||l.t.rcvd)out.push(l)}return out}
 function ar(l){
   const bill=l.r.bill;if(bill<=0.004)return null;
@@ -278,7 +283,7 @@ function commission(mon){
   const recs=[...new Set(S.cands.map(c=>c.rec))].filter(r=>r&&r!=='Gone').sort();
   return recs.map(R=>{
     const lines=S.cands.filter(c=>c.rec===R).map(c=>{
-      const per=wks.map(w=>hasHours(c.name,w)?calc(c,S.ts[c.name+'|'+w]):null);
+      const per=wks.map(w=>hasHours(c.name,w)?calc(rAt(c,w),S.ts[c.name+'|'+w]):null);
       const rr=calc(c,{h:[0,0,0,0,0,0,0]}).rr;
       const tenure=Math.round(dd(c.end||ASOF,c.start)/7);
       return {c,per,rr,elig:tenure>=6,tenure};
@@ -1974,7 +1979,7 @@ function permFor(R,mon,pl){return D.fte.filter(f=>fteRec(f)===R).map(f=>{const w
 function permTable(perms){return perms.length?`<div class="tbl"><table><thead><tr><th>Perm hire</th><th>Client</th><th class="n">Fee</th><th>Counts in</th><th class="n">Rate</th><th class="n">Commission</th></tr></thead><tbody>${perms.map(x=>`<tr><td class="nm">${esc(x.f.name)}</td><td>${esc(x.f.client)}</td><td class="n">${$m(x.f.amount,0)}</td><td>guarantee ended ${fds(x.w)} · fee paid</td><td class="n">${x.pct}%</td><td class="n"><b>${cmR(x.amt)}</b><div class="sm-t">${$m(x.f.amount,0)} × ${x.pct}% = ${$m(x.usd,0)}${S.unit==='pct'?'':' × ₹'+FX()}</div></td></tr>`).join('')}</tbody></table></div>`:''}
 commission=function(mon){const wks=WEEKS.filter(w=>w.slice(0,7)===mon),recs=[...new Set(S.cands.map(c=>c.rec))].filter(r=>r&&r!=='Gone').sort();
   return recs.map(R=>{const pk=recOf(R),pl=recPlans()[pk],bI=v=>{let i=0;pl.spread.forEach((x,j)=>{if(v>=x)i=j});return i},tI=v=>{let i=0;pl.tiers.forEach((x,j)=>{if(v>=x)i=j});return i};
-    const lines=S.cands.filter(c=>c.rec===R).map(c=>{const per=wks.map(w=>hasHours(c.name,w)?calc(c,S.ts[c.name+'|'+w]):null),rr=calc(c,{h:[0,0,0,0,0,0,0]}).rr,tenure=Math.round(dd(c.end||ASOF,c.start)/7);return {c,per,rr,elig:tenure>=pl.weeks,tenure}}).filter(x=>x.per.some(p=>p));
+    const lines=S.cands.filter(c=>c.rec===R).map(c=>{const per=wks.map(w=>hasHours(c.name,w)?calc(rAt(c,w),S.ts[c.name+'|'+w]):null),rr=calc(c,{h:[0,0,0,0,0,0,0]}).rr,tenure=Math.round(dd(c.end||ASOF,c.start)/7);return {c,per,rr,elig:tenure>=pl.weeks,tenure}}).filter(x=>x.per.some(p=>p));
     const weekTot=wks.map((w,i)=>sum(lines,x=>x.per[i]?x.per[i].spread:0)),band=weekTot.map(bI);
     lines.forEach(x=>{x.tier=tI(x.rr);x.weeks=x.per.map((p,i)=>p?{spread:p.spread,rate:pl.gp[band[i]][x.tier],comm:x.elig?p.spread*pl.gp[band[i]][x.tier]*(S.unit==='pct'?0.01:1):0}:null);x.spread=sum(x.weeks,w=>w&&w.spread);x.comm=sum(x.weeks,w=>w&&w.comm)});
     const perms=permFor(R,mon,pl),permC=sum(perms,x=>x.amt);
@@ -2703,6 +2708,74 @@ window.addEventListener('hashchange',()=>{U.ntDr=false});
 const closeForms=()=>{U.plEdit=null;U.plDraft=null;U.plErr=null;U.plX=null;U.bxErr='';U.exErr='';U.fxEd=null;U.fxD=null;U.fxErr=null;U.clEd=null;U.clDraft=null;U.clErr=null;U.vmDr=null;U.vmD=null;U.icV=null;U.ntDr=false};
 window.addEventListener('hashchange',closeForms,true);
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('#nav a[href^="#"]');if(a&&a.getAttribute('href')===(location.hash||'#home')){e.preventDefault();closeForms();render();window.scrollTo(0,0)}},true);
+
+/* ---------- Candidate page: bill & pay rate list with "effective from" dates ---------- */
+const RT_B=[['bST','Regular'],['bOT','Overtime'],['bHol','Holiday'],['bOn','On-call'],['bCb','Call-back']];
+const RT_P=[['pST','Regular'],['pOT','Overtime'],['pHol','Holiday'],['pOn','On-call'],['pCb','Call-back'],['stip','Stipend (per reg. hr)']];
+const rtSync=c=>{const r=rowAt(c,ASOF);RT_K.forEach(k=>c[k]=+r[k]||0)};
+const rtClear=()=>{U.rtEd=null;U.rtDraft=null;U.rtErr=''};
+function rtSection(c,isNew,pm){
+  const ed=pm.editCands||pm.editPay,rows=isNew?[{id:'start',eff:c.start||'',start:1}].concat((U.newRates||[]).slice().sort((a,b)=>a.eff<b.eff?-1:1)):rateRows(c);
+  const cur=isNew?null:rowAt(c,ASOF);
+  const prof=r=>{const x=Object.assign({},c);RT_K.forEach(k=>x[k]=+r[k]||0);return calc(x,ZERO).rr};
+  const st=r=>r.start?pill('Starting rate','info'):r.eff>ASOF?pill('Upcoming','info'):r===cur?pill('Current','good'):pill('Past');
+  const sub=(r,ks)=>ks.map(([k,l])=>l+' '+$m(+r[k]||0)).join(' · ');
+  const body=rows.map(r=>r.start?`<tr><td><b>${r.eff?fd(r.eff):'Start date'}</b></td><td colspan="${(pm.bill?1:0)+(pm.pay?2:0)+(pm.margin&&!isNew?1:0)}" class="mut">The rates entered above</td><td>${st(r)}</td><td></td><td></td></tr>`:
+    `<tr${r===cur?' style="background:var(--good-bg,rgba(16,185,129,.06))"':''}><td><b>${fd(r.eff)}</b></td>
+     ${pm.bill?`<td class="n"><b>${$m(r.bST)}</b><div class="sm-t">${sub(r,RT_B.slice(1))}</div></td>`:''}
+     ${pm.pay?`<td class="n"><b>${$m(r.pST)}</b><div class="sm-t">${sub(r,RT_P.slice(1,5))}</div></td><td class="n">${$m(r.stip)}</td>`:''}
+     ${pm.margin&&!isNew?`<td class="n"><b class="${prof(r)<0?'lowm':'gainm'}">${$m(prof(r))}</b></td>`:''}
+     <td>${st(r)}${!isNew&&r.eff<ASOF&&r.at>r.eff?'<div class="sm-t">Back-dated · adjustment on next invoice / payroll</div>':''}</td>
+     <td>${esc(r.by||'')}<div class="sm-t">${r.at?fd(r.at):''}</div></td>
+     <td style="white-space:nowrap">${ed?`<button class="btn sm" type="button" data-act="rt-edit" data-v="${esc(r.id)}">Edit</button>${rows.length>1?` <button class="btn sm" type="button" data-act="rt-del" data-v="${esc(r.id)}">Remove</button>`:''}`:''}</td></tr>`).join('');
+  let form='';
+  if(ed&&U.rtEd){const d=U.rtDraft||{},er=U.rtErr||'';
+    const f=([k,l])=>`<label class="fld"><span>${l}${k==='bST'||k==='pST'?'<b class="req"> *</b>':''}</span><input class="in" id="rt-${k}" inputmode="decimal" placeholder="0.00" value="${d[k]!=null&&d[k]!==''?d[k]:''}"></label>`;
+    form=`<div class="card pad" style="margin-top:12px;border:1px solid var(--line,#e5e7eb)"><h4 style="margin:0 0 10px;font-size:14px">${U.rtEd==='new'?'New rate':'Edit rate'}</h4>
+      <div class="formgrid"><label class="fld"><span>Effective from<b class="req"> *</b></span><input class="in" id="rt-eff" type="date" value="${esc(d.eff||'')}"></label></div>
+      ${pm.bill?`<div class="sm-t" style="margin:12px 0 4px"><b>Bill rates</b> ($/hr, before MSP fee)</div><div class="formgrid">${RT_B.map(f).join('')}</div>`:''}
+      ${pm.pay?`<div class="sm-t" style="margin:12px 0 4px"><b>Pay rates</b> ($/hr)</div><div class="formgrid">${RT_P.map(f).join('')}</div>`:''}
+      <div class="row" style="margin-top:12px"><button class="btn pri sm" type="button" data-act="rt-save">Save rate</button><button class="btn sm" type="button" data-act="rt-cancel">Cancel</button>${er?`<span class="err">${esc(er)}</span>`:''}</div></div>`}
+  const cols=`<th>Effective from</th>${pm.bill?'<th class="n">Bill / hr</th>':''}${pm.pay?'<th class="n">Pay / hr</th><th class="n">Stipend</th>':''}${pm.margin&&!isNew?'<th class="n">Profit / hr</th>':''}<th>Status</th><th>Added by</th><th></th>`;
+  return `<div class="fsec"><h3>Bill &amp; pay rates</h3>
+    <div class="sm-t" style="margin-bottom:8px">${isNew?'The rates above start on the start date. Add any later rate change here with the date it starts from.':'Every rate change is kept with the date it starts from. A week is billed and paid at the rate in effect on its last day (Sunday), so older weeks keep their old rates.'}</div>
+    <div class="tbl"><table><thead><tr>${cols}</tr></thead><tbody>${body}</tbody></table></div>
+    ${form}${ed&&!U.rtEd?`<div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="rt-add">+ Add rate change</button></div>`:''}
+    ${!isNew&&ed?'<div class="sm-t" style="margin-top:6px">Rate changes save right away. A future date switches over by itself on that day; a past date adds an adjustment line to the next invoice and payroll.</div>':''}</div>`}
+const _candForm3=candForm;
+candForm=function(){let h=_candForm3();const pm=PM(),isNew=U.plEdit==='new',c=isNew?(U.plDraft||{}):(U.plDraft||C[U.plEdit]);if(!c||!(pm.bill||pm.pay))return h;
+  h=h.replace(/<div class="fsec"><h3>Rate change<\/h3>[\s\S]*?No rate changes yet\.<\/div>'?\}?<\/div>/,'').replace(/<div class="fsec"><h3>Rate change<\/h3>[\s\S]*?(?=<div class="fsec"><h3>Candidate bonus)/,'');
+  const sec=rtSection(c,isNew,pm);
+  if(isNew){h=h.replace('<h3>Bill rates ($/hr, before MSP fee)</h3>','<h3>Starting bill rates ($/hr, before MSP fee)</h3>').replace('<h3>Pay rates ($/hr)</h3>','<h3>Starting pay rates ($/hr)</h3>');
+    const i=h.indexOf('<div class="row"><button class="btn pri" type="submit">');return h.slice(0,i)+sec+h.slice(i)}
+  h=h.replace(/<div class="note">Current profit per hour:[\s\S]*?<\/div>/,'');
+  let done=false;const put=m=>{if(done)return '';done=true;return sec};
+  h=h.replace(/<div class="fsec"><h3>Bill rates \(\$\/hr, before MSP fee\)<\/h3>[\s\S]*?<\/div><\/div>/,put).replace(/<div class="fsec"><h3>Pay rates \(\$\/hr\)<\/h3>[\s\S]*?<\/div><\/div>/,put);
+  return h};
+const rtRead=()=>{const v=id=>{const el=document.getElementById(id);return el?el.value.trim():null},d=Object.assign({},U.rtDraft||{});d.eff=v('rt-eff')||'';RT_K.forEach(k=>{const x=v('rt-'+k);if(x!=null)d[k]=x});return d};
+Object.assign(ACT,{
+ 'rt-add':()=>keepCF(()=>{const isNew=U.plEdit==='new',c=isNew?null:C[U.plEdit];let base={};
+   if(isNew){const L=(U.newRates||[]).slice().sort((a,b)=>a.eff<b.eff?-1:1).pop();if(L)base=Object.assign({},L);else RT_K.forEach(k=>{const el=document.getElementById('cf-'+k);base[k]=el?el.value:''})}
+   else{const R=rateRows(c);base=Object.assign({},R[R.length-1])}
+   RT_K.forEach(k=>{if(base[k]==null)base[k]=''});U.rtEd='new';U.rtErr='';U.rtDraft=Object.assign(base,{id:null,eff:ASOF})}),
+ 'rt-edit':d=>keepCF(()=>{const isNew=U.plEdit==='new',R=isNew?(U.newRates||[]):rateRows(C[U.plEdit]),r=R.find(x=>x.id===d.v);if(!r)return;U.rtEd=r.id;U.rtErr='';U.rtDraft=Object.assign({},r)}),
+ 'rt-cancel':()=>keepCF(rtClear),
+ 'rt-save':()=>{const isNew=U.plEdit==='new',pm=PM(),d=rtRead(),cs=document.getElementById('cf-start'),start=isNew?(cs?cs.value:''):(C[U.plEdit]||{}).start;
+   const R=isNew?(U.newRates||[]):rateRows(C[U.plEdit]),num={};let bad=false;RT_K.forEach(k=>{const raw=d[k]==null?'':String(d[k]).trim(),n=raw===''?0:parseFloat(raw);if(!(n>=0))bad=true;num[k]=n});
+   U.rtDraft=d;U.rtErr=!d.eff?'Enter the date the new rates start from':bad?'Rates must be numbers, 0 or more':isNew&&start&&d.eff<=start?'Pick a date after the start date (the rates above cover the start date)':!isNew&&start&&d.eff<start?'The date is before the placement start date':R.some(x=>x.eff===d.eff&&x.id!==U.rtEd)?'There is already a rate starting on this date: edit that one instead':pm.bill&&!(num.bST>0)?'Enter the regular bill rate':pm.pay&&!(num.pST>0)?'Enter the regular pay rate':'';
+   keepCF(()=>{if(U.rtErr)return;const row=Object.assign({},num,{id:U.rtEd==='new'?'r'+Date.now():U.rtEd,eff:d.eff,by:whoAmI(),at:ASOF});
+     if(isNew){U.newRates=(U.newRates||[]).filter(x=>x.id!==row.id).concat(row)}
+     else{const c=S.cands.find(x=>x.name===U.plEdit),L=rateRows(c).filter(x=>x.id!==row.id).concat(row);S.rates=S.rates||{};S.rates[c.name]=L;rtSync(c);save();reC()}
+     rtClear()})},
+ 'rt-del':d=>keepCF(()=>{const isNew=U.plEdit==='new';if(isNew){U.newRates=(U.newRates||[]).filter(x=>x.id!==d.v);return}
+   const c=S.cands.find(x=>x.name===U.plEdit),L=rateRows(c);if(L.length<2)return;S.rates=S.rates||{};S.rates[c.name]=L.filter(x=>x.id!==d.v);rtSync(c);save();reC();if(U.rtEd===d.v)rtClear()})});
+const _saveCand3=saveCand;
+saveCand=function(){const isNew=U.plEdit==='new',el=document.getElementById('cf-name'),name=isNew&&el?el.value.trim().replace(/\s+/g,' '):null,extra=U.newRates||[];
+  _saveCand3();
+  if(isNew&&U.plEdit!=='new'&&name&&C[name]){const c=S.cands.find(x=>x.name===name);if(c&&extra.length){S.rates=S.rates||{};S.rates[name]=rateRows(c).concat(extra);rtSync(c);save();reC();render()}U.newRates=null;rtClear()}
+  else if(!U.plEdit)rtClear()};
+['pl-cancel','pl-edit','pl-new','pl-open'].forEach(k=>{const f=ACT[k];if(f)ACT[k]=(...a)=>{U.newRates=null;rtClear();return f(...a)}});
+window.addEventListener('hashchange',()=>{U.newRates=null;rtClear()},true);
 render();
 })();
 </script>
