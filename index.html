@@ -2723,6 +2723,11 @@ const RT_B=[['bST','Regular'],['bOT','Overtime'],['bHol','Holiday'],['bOn','On-c
 const RT_P=[['pST','Regular'],['pOT','Overtime'],['pHol','Holiday'],['pOn','On-call'],['pCb','Call-back'],['stip','Stipend (per reg. hr)']];
 const rtSync=c=>{const r=rowAt(c,ASOF);RT_K.forEach(k=>c[k]=+r[k]||0)};
 const rtClear=()=>{U.rtEd=null;U.rtDraft=null;U.rtErr=''};
+/* rate entry as a table: one row per rate type, bill and pay side by side */
+function rtGrid(pre,v,pm,err){const RQ='<b class="req"> *</b>',val=k=>v[k]!=null&&v[k]!==''&&+v[k]!==0?v[k]:'';
+  const cell=k=>`<td class="n"><input class="in" style="max-width:140px;text-align:right" id="${pre}${k}" inputmode="decimal" placeholder="0.00" value="${val(k)}" aria-label="${k}">${err&&err[k]?`<div class="err">${err[k]}</div>`:''}</td>`;
+  const rows=[['ST','Regular',1],['OT','Overtime'],['Hol','Holiday'],['On','On-call'],['Cb','Call-back']].map(([s,l,rq])=>`<tr><td>${l}${rq?RQ:''}</td>${pm.bill?cell('b'+s):''}${pm.pay?cell('p'+s):''}</tr>`).join('')+(pm.pay?`<tr><td>Stipend <span class="sm-t">(per regular hour)</span></td>${pm.bill?'<td class="n mut">—</td>':''}${cell('stip')}</tr>`:'');
+  return `<div class="tbl" style="max-width:560px"><table><thead><tr><th>Rate type</th>${pm.bill?'<th class="n">Bill $/hr <span class="sm-t" style="font-weight:400">before MSP fee</span></th>':''}${pm.pay?'<th class="n">Pay $/hr</th>':''}</tr></thead><tbody>${rows}</tbody></table></div>`}
 function rtSection(c,isNew,pm){
   const ed=pm.editCands||pm.editPay,rows=isNew?[{id:'start',eff:c.start||'',start:1}].concat((U.newRates||[]).slice().sort((a,b)=>a.eff<b.eff?-1:1)):rateRows(c);
   const cur=isNew?null:rowAt(c,ASOF);
@@ -2742,8 +2747,7 @@ function rtSection(c,isNew,pm){
     const f=([k,l])=>`<label class="fld"><span>${l}${k==='bST'||k==='pST'?'<b class="req"> *</b>':''}</span><input class="in" id="rt-${k}" inputmode="decimal" placeholder="0.00" value="${d[k]!=null&&d[k]!==''?d[k]:''}"></label>`;
     form=`<div class="card pad" style="margin-top:12px;border:1px solid var(--line,#e5e7eb)"><h4 style="margin:0 0 10px;font-size:14px">${U.rtEd==='new'?'New rate':'Edit rate'}</h4>
       <div class="formgrid"><label class="fld"><span>Effective from<b class="req"> *</b></span><input class="in" id="rt-eff" type="date" value="${esc(d.eff||'')}"></label></div>
-      ${pm.bill?`<div class="sm-t" style="margin:12px 0 4px"><b>Bill rates</b> ($/hr, before MSP fee)</div><div class="formgrid">${RT_B.map(f).join('')}</div>`:''}
-      ${pm.pay?`<div class="sm-t" style="margin:12px 0 4px"><b>Pay rates</b> ($/hr)</div><div class="formgrid">${RT_P.map(f).join('')}</div>`:''}
+      <div style="margin-top:12px">${rtGrid('rt-',d,pm)}</div>
       <div class="row" style="margin-top:12px"><button class="btn pri sm" type="button" data-act="rt-save">Save rate</button><button class="btn sm" type="button" data-act="rt-cancel">Cancel</button>${er?`<span class="err">${esc(er)}</span>`:''}</div></div>`}
   const cols=`<th>Effective from</th>${pm.bill?'<th class="n">Bill / hr</th>':''}${pm.pay?'<th class="n">Pay / hr</th><th class="n">Stipend</th>':''}${pm.margin&&!isNew?'<th class="n">Profit / hr</th>':''}<th>Status</th><th>Added by</th><th></th>`;
   return `<div class="fsec"><h3>Bill &amp; pay rates</h3>
@@ -2758,7 +2762,7 @@ candForm=function(){let h=_candForm3();const pm=PM(),isNew=U.plEdit==='new',c=is
   if(isNew){/* the first rate is entered inside the rate list, not in separate boxes */
     const grab=re=>{let g='';h=h.replace(re,m=>{g=(m.match(/<div class="formgrid">[\s\S]*<\/div>(?=<\/div>$)/)||[''])[0];return ''});return g};
     const gb=grab(/<div class="fsec"><h3>Bill rates \(\$\/hr, before MSP fee\)<\/h3>[\s\S]*?<\/div><\/div>/),gp=grab(/<div class="fsec"><h3>Pay rates \(\$\/hr\)<\/h3>[\s\S]*?<\/div><\/div>/);
-    const first=`<div class="card pad" style="margin:4px 0 12px;border:1px solid var(--line,#e5e7eb)"><h4 style="margin:0 0 4px;font-size:14px">First rate · effective from the start date</h4>${gb?`<div class="sm-t" style="margin:10px 0 4px"><b>Bill rates</b> ($/hr, before MSP fee)</div>${gb}`:''}${gp?`<div class="sm-t" style="margin:12px 0 4px"><b>Pay rates</b> ($/hr)</div>${gp}`:''}</div>`;
+    const first=`<div class="card pad" style="margin:4px 0 12px;border:1px solid var(--line,#e5e7eb)"><h4 style="margin:0 0 10px;font-size:14px">First rate · effective from the start date</h4>${rtGrid('cf-',c,pm,U.plErr)}</div>`;
     const s2=sec.replace(/<div class="sm-t" style="margin-bottom:8px">[\s\S]*?<\/div>/,m=>m+first).replace(/<div class="tbl"><table>[\s\S]*?<\/table><\/div>/,(U.newRates||[]).length?m=>'<h4 style="margin:4px 0 6px;font-size:14px">Later rate changes</h4>'+m.replace(/<tr><td><b>[^<]*<\/b><\/td><td colspan[\s\S]*?<\/tr>/,''):'');
     const i=h.indexOf('<div class="row"><button class="btn pri" type="submit">');return h.slice(0,i)+s2+h.slice(i)}
   h=h.replace(/<div class="note">Current profit per hour:[\s\S]*?<\/div>/,'');
