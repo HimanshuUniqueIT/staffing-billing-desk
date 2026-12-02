@@ -436,15 +436,15 @@ const canEditC=c=>!!PM().editCands&&inScope(c);
 const ZERO={h:[0,0,0,0,0,0,0]};
 function newCand(){const r=role(),me=r.kind==='lead'?r.p:'Gone';return {name:'',start:ASOF,end:null,dm:r.kind==='dm'?r.p:'Nathan',sd:r.kind==='sd'?r.p:'John',sl:'Gone',dl:me,rec:me,state:'',wc:'',client:'',pt:'W2',dept:'',title:'',bST:0,bOT:0,bHol:0,bOn:0,bCb:0,pST:0,pOT:0,pHol:0,pOn:0,pCb:0,stip:0,weekly:false}}
 V.candidates=()=>{
-  const pm=PM();
+  const pm=PM();U.plMode='table';U.plF='all';U.plT='all';/* list only, no status / pay-type filters */
   if(U.plEdit)return candForm();
   const all=S.cands.filter(inScope);
   const top=head('Placements','',
-    `<div class="chips">${[['table','List'],['list','One by one']].map(([k,l])=>`<button class="chip ${U.plMode===k?'on':''}" data-act="pl-mode" data-v="${k}">${l}</button>`).join('')}</div>`+(pm.editCands?'<button class="btn pri" data-act="pl-new">+ Add candidate</button>':''));
+    (pm.editCands?'<button class="btn pri" data-act="pl-new">+ Add candidate</button>':''));
   if(U.plMode==='table')return top+`<section class="card"><div class="pad row" style="border-bottom:1px solid var(--line);align-items:flex-end">${plFilters()}</div><div class="tbl" id="pl-table">${plTable()}</div></section>`;
   return top+plSplit();
 };
-function plChips(){return `<div class="chips">${[['active','Active'],['ended','Ended'],['all','All']].map(([k,l])=>`<button class="chip ${U.plF===k?'on':''}" data-act="pl-f" data-v="${k}">${l}</button>`).join('')}${[['all','W2 + CTOC'],['W2','W2'],['CTOC','CTOC']].map(([k,l])=>`<button class="chip ${U.plT===k?'on':''}" data-act="pl-t" data-v="${k}">${l}</button>`).join('')}</div>`}
+function plChips(){return ''}
 function plFilters(){return `<label class="fld" style="flex:1 1 240px;max-width:360px"><span>Find a candidate</span><input class="in" id="plq" data-f="plq" placeholder="Name or client" value="${esc(U.plQ)}"></label>${plChips()}`}
 function plSummary(all){
   const act=all.filter(isActive),w2=act.filter(c=>c.pt==='W2').length,pm=PM();
