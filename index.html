@@ -2738,7 +2738,7 @@ function rtSection(c,isNew,pm){
       <div class="row" style="margin-top:12px"><button class="btn pri sm" type="button" data-act="rt-save">Save rate</button><button class="btn sm" type="button" data-act="rt-cancel">Cancel</button>${er?`<span class="err">${esc(er)}</span>`:''}</div></div>`}
   const cols=`<th>Effective from</th>${pm.bill?'<th class="n">Bill / hr</th>':''}${pm.pay?'<th class="n">Pay / hr</th><th class="n">Stipend</th>':''}${pm.margin&&!isNew?'<th class="n">Profit / hr</th>':''}<th>Status</th><th>Added by</th><th></th>`;
   return `<div class="fsec"><h3>Bill &amp; pay rates</h3>
-    <div class="sm-t" style="margin-bottom:8px">${isNew?'The rates above start on the start date. Add any later rate change here with the date it starts from.':'Every rate change is kept with the date it starts from. A week is billed and paid at the rate in effect on its last day (Sunday), so older weeks keep their old rates.'}</div>
+    <div class="sm-t" style="margin-bottom:8px">${isNew?'Enter the first rate below. If you already know a later change, add it with the date it starts from.':'Every rate change is kept with the date it starts from. A week is billed and paid at the rate in effect on its last day (Sunday), so older weeks keep their old rates.'}</div>
     <div class="tbl"><table><thead><tr>${cols}</tr></thead><tbody>${body}</tbody></table></div>
     ${form}${ed&&!U.rtEd?`<div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-act="rt-add">+ Add rate change</button></div>`:''}
     ${!isNew&&ed?'<div class="sm-t" style="margin-top:6px">Rate changes save right away. A future date switches over by itself on that day; a past date adds an adjustment line to the next invoice and payroll.</div>':''}</div>`}
@@ -2746,8 +2746,12 @@ const _candForm3=candForm;
 candForm=function(){let h=_candForm3();const pm=PM(),isNew=U.plEdit==='new',c=isNew?(U.plDraft||{}):(U.plDraft||C[U.plEdit]);if(!c||!(pm.bill||pm.pay))return h;
   h=h.replace(/<div class="fsec"><h3>Rate change<\/h3>[\s\S]*?No rate changes yet\.<\/div>'?\}?<\/div>/,'').replace(/<div class="fsec"><h3>Rate change<\/h3>[\s\S]*?(?=<div class="fsec"><h3>Candidate bonus)/,'');
   const sec=rtSection(c,isNew,pm);
-  if(isNew){h=h.replace('<h3>Bill rates ($/hr, before MSP fee)</h3>','<h3>Starting bill rates ($/hr, before MSP fee)</h3>').replace('<h3>Pay rates ($/hr)</h3>','<h3>Starting pay rates ($/hr)</h3>');
-    const i=h.indexOf('<div class="row"><button class="btn pri" type="submit">');return h.slice(0,i)+sec+h.slice(i)}
+  if(isNew){/* the first rate is entered inside the rate list, not in separate boxes */
+    const grab=re=>{let g='';h=h.replace(re,m=>{g=(m.match(/<div class="formgrid">[\s\S]*<\/div>(?=<\/div>$)/)||[''])[0];return ''});return g};
+    const gb=grab(/<div class="fsec"><h3>Bill rates \(\$\/hr, before MSP fee\)<\/h3>[\s\S]*?<\/div><\/div>/),gp=grab(/<div class="fsec"><h3>Pay rates \(\$\/hr\)<\/h3>[\s\S]*?<\/div><\/div>/);
+    const first=`<div class="card pad" style="margin:4px 0 12px;border:1px solid var(--line,#e5e7eb)"><h4 style="margin:0 0 4px;font-size:14px">First rate · effective from the start date</h4>${gb?`<div class="sm-t" style="margin:10px 0 4px"><b>Bill rates</b> ($/hr, before MSP fee)</div>${gb}`:''}${gp?`<div class="sm-t" style="margin:12px 0 4px"><b>Pay rates</b> ($/hr)</div>${gp}`:''}</div>`;
+    const s2=sec.replace(/<div class="sm-t" style="margin-bottom:8px">[\s\S]*?<\/div>/,m=>m+first).replace(/<div class="tbl"><table>[\s\S]*?<\/table><\/div>/,(U.newRates||[]).length?m=>'<h4 style="margin:4px 0 6px;font-size:14px">Later rate changes</h4>'+m.replace(/<tr><td><b>[^<]*<\/b><\/td><td colspan[\s\S]*?<\/tr>/,''):'');
+    const i=h.indexOf('<div class="row"><button class="btn pri" type="submit">');return h.slice(0,i)+s2+h.slice(i)}
   h=h.replace(/<div class="note">Current profit per hour:[\s\S]*?<\/div>/,'');
   let done=false;const put=m=>{if(done)return '';done=true;return sec};
   h=h.replace(/<div class="fsec"><h3>Bill rates \(\$\/hr, before MSP fee\)<\/h3>[\s\S]*?<\/div><\/div>/,put).replace(/<div class="fsec"><h3>Pay rates \(\$\/hr\)<\/h3>[\s\S]*?<\/div><\/div>/,put);
