@@ -1343,10 +1343,10 @@ const _invDoc=invDoc;invDoc=function(x){const c=co();let h=_invDoc(x).replace('<
   return h.replace(/<\/div>$/,`${c.bank?`<div class="sm-t" style="margin-top:10px;white-space:pre-line"><b>Payment details</b>\n${esc(c.bank)}</div>`:''}${c.footer?`<div class="sm-t" style="margin-top:6px">${esc(c.footer)}</div>`:''}</div>`)};
 let _h2p=null;const h2p=()=>_h2p||(_h2p=new Promise((ok,no)=>{if(window.html2pdf)return ok(window.html2pdf);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';sc.onload=()=>ok(window.html2pdf);sc.onerror=()=>{_h2p=null;no()};document.head.appendChild(sc)}));
 function invDL(x){const w=window.open('','_blank');if(w){w.document.title=x.no;w.document.body.innerHTML='<p style="font:14px system-ui;padding:24px;color:#555">Preparing invoice '+esc(x.no)+'…</p>'}
-  const wrap=document.createElement('div');wrap.style.cssText='position:fixed;left:-10000px;top:0';const box=document.createElement('div');box.style.cssText='width:720px;box-sizing:border-box;background:#fff;padding:16px;color:#111';box.innerHTML=invDocC(x);wrap.appendChild(box);document.body.appendChild(wrap);
-  h2p().then(h=>h().set({margin:10,filename:x.no+'.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,backgroundColor:'#ffffff',windowWidth:760,scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).from(box).outputPdf('blob'))
+  const html='<div style="background:#fff;color:#111;padding:8px">'+invDocC(x)+'</div>';
+  h2p().then(h=>h().set({margin:10,filename:x.no+'.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,backgroundColor:'#ffffff',scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).from(html,'string').outputPdf('blob'))
    .then(b=>{const u=URL.createObjectURL(new File([b],x.no+'.pdf',{type:'application/pdf'}));if(w)w.location.href=u;else window.open(u,'_blank');setTimeout(()=>URL.revokeObjectURL(u),600000)})
-   .catch(()=>{if(w)w.close();invPDF(x)}).finally(()=>wrap.remove())}
+   .catch(()=>{if(w)w.close();invPDF(x)})}
 function invPDF(x){const w=window.open('','_blank');if(!w)return;const css=[...document.querySelectorAll('style,link[rel=stylesheet]')].map(s=>s.tagName==='LINK'?'<link rel="stylesheet" href="'+s.href+'">':s.outerHTML).join('');w.document.write(`<!DOCTYPE html><html><head><title>${esc(x.no)}</title>${css}<style>body{padding:24px;background:#fff}</style></head><body>${invDocC(x)}</body></html>`);w.document.close();w.focus();setTimeout(()=>w.print(),300)}
 const AGE=[['cur','Not due'],['a30','1–30 days'],['a60','31–60 days'],['a90','61–90 days'],['a90p','Over 90 days']];
 const ageK=x=>x.late<=0?'cur':x.late<=30?'a30':x.late<=60?'a60':x.late<=90?'a90':'a90p';

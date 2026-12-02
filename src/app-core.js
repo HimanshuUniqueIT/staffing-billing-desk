@@ -304,6 +304,7 @@ function candForm(){
   `<form id="candf" class="card pad" style="display:flex;flex-direction:column;gap:22px" novalidate>
    <div class="fsec"><h3>Person &amp; placement</h3><div class="formgrid">
     ${txt('name','Full name'+RQ,c.name,isNew?'autocomplete="off"':'readonly')}
+    ${txt('vms','Candidate VMS ID',c.vms,'placeholder="ID in the client\'s VMS"')}
     ${sel('client','Client'+RQ,cls,c.client)}
     ${sel('pt','Pay type'+RQ,[['W2','W2 · on our payroll'],['CTOC','CTOC · Corp-to-Corp']],c.pt)}
     ${txt('title','Job title / dept',c.title)}
@@ -326,7 +327,7 @@ function saveCand(){
   const g=id=>document.getElementById('cf-'+id),v=id=>g(id)?g(id).value.trim():null,isNew=U.plEdit==='new';
   const base=isNew?newCand():C[U.plEdit],o=Object.assign({},base),e={};
   if(isNew)o.name=v('name').replace(/\s+/g,' ');
-  ['client','pt','title','wc','start','dm','sd','sl','dl','rec'].forEach(k=>{if(g(k))o[k]=v(k)});
+  ['vms','client','pt','title','wc','start','dm','sd','sl','dl','rec'].forEach(k=>{if(g(k))o[k]=v(k)});
   o.dept=o.title;o.state=(v('state')||'').toUpperCase();o.end=v('end')||null;o.weekly=g('weekly').checked;
   ['bST','bOT','bHol','bOn','bCb','pST','pOT','pHol','pOn','pCb','stip'].forEach(k=>{if(!g(k))return;const raw=v(k),n=raw===''?0:parseFloat(raw);if(!(n>=0))e[k]='Enter a number, 0 or more';else o[k]=n});
   if(!o.name)e.name='Enter the full name';else if(isNew&&C[o.name])e.name='Someone with this name already exists';
@@ -365,7 +366,7 @@ function plDetail(){
   ${totals}
   <div class="split"><div style="flex:1 1 280px;min-width:0"><h3 style="font-size:15px;margin-bottom:4px">Rates</h3>${rates}</div>
   <div style="flex:1 1 220px;min-width:0"><h3 style="font-size:15px;margin-bottom:4px">People</h3><div class="kv"><span>DM</span><b>${who(c.dm)}</b></div><div class="kv"><span>Sales Director</span><b>${who(c.sd)}</b></div><div class="kv"><span>Sales Lead</span><b>${who(c.sl)}</b></div><div class="kv"><span>Delivery Lead</span><b>${who(c.dl)}</b></div><div class="kv"><span>Recruiter</span><b>${who(c.rec)}</b></div>
-  <h3 style="font-size:15px;margin:12px 0 4px">Details</h3><div class="kv"><span>Client pays in</span><b>${cl.terms} days</b></div><div class="kv"><span>Workers' comp code</span><b>${esc(c.wc||'—')}</b></div><div class="kv"><span>Dept</span><b>${esc(String(c.dept).split(' ')[0])}</b></div></div></div>
+  <h3 style="font-size:15px;margin:12px 0 4px">Details</h3><div class="kv"><span>Client pays in</span><b>${cl.terms} days</b></div><div class="kv"><span>Candidate VMS ID</span><b>${esc(c.vms||'—')}</b></div><div class="kv"><span>Workers' comp code</span><b>${esc(c.wc||'—')}</b></div><div class="kv"><span>Dept</span><b>${esc(String(c.dept).split(' ')[0])}</b></div></div></div>
   <div><h3 style="font-size:15px;margin-bottom:6px">Recent weeks</h3>${hist}</div></div>`;
 }
 
